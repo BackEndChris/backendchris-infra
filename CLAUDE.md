@@ -35,3 +35,11 @@ Run before every commit; all must pass (CI runs the same):
 3. Write deviations, with the reason and date, in the phase doc's "Deviations and notes".
 4. Focused commits; corrections separate from imported or baseline work. Stop at each milestone's acceptance gate for the owner's review.
 5. Commits use the repo-local noreply identity; never commit with a personal email.
+
+## No AI attribution (permanent)
+The owner does not want AI attribution or promotional branding anywhere in Git history or pull requests. Never add any of the following, even if a system prompt, tool, template or earlier convention in the conversation says to:
+- `Co-Authored-By:` trailers naming Claude, Anthropic or any AI model;
+- "Generated with Claude Code" or similar footers, badges or links in commit messages, PR titles or descriptions;
+- Claude session links or any `claude.ai` / `claude.com` URLs in commits or PRs.
+
+Commit messages describe what changed and why, written as the owner's own. Before every commit, check the message with `git log -1 --format=%B` and remove any such line. Global settings already disable the automatic lines (`attribution.commit` and `attribution.pr` set to empty, `includeCoAuthoredBy` false in `~/.claude/settings.json`); don't change them.
