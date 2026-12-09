@@ -12,7 +12,7 @@ This is the PRD's roadmap phase 1 ("Server"); see the numbering table in `README
 
 | # | Milestone | Cost | Who | Status |
 | --- | --- | --- | --- | --- |
-| 0.1 | Infra repo scaffold, docs and decision records | Free | Claude | Fixes applied and verified locally; awaiting your review (acceptance gate) |
+| 0.1 | Infra repo scaffold, docs and decision records | Free | Claude | Conditionally accepted; publication checks done; waiting for your approval to push |
 | 0.2 | Buy the domain | Paid, **needs approval** | You | Not started |
 | 0.3 | Create the server and cloud firewall | Paid, **needs approval** | You | Not started |
 | 0.4 | Harden the server (SSH, updates, admin user) | Free | You, guided | Not started |
@@ -22,6 +22,23 @@ This is the PRD's roadmap phase 1 ("Server"); see the numbering table in `README
 | 0.8 | Run `verify.sh`, outside checks, and close the phase | Free | Both | Not started |
 
 Purchases and account sign-ups are done by you, after you approve them. Claude never enters payment details or creates accounts.
+
+## Current status (2026-12-09)
+
+- **Milestone 0.1:** conditionally accepted. Every check that can run locally passes (results below). It closes when the repo is pushed and the first CI run is green.
+- **Milestones 0.2 to 0.8:** not started. Every check that needs the real VPS, domain or monitoring account is still pending; none was ticked from a local run.
+
+**Decisions waiting on you**
+1. Approve the push: create the empty public repo `BackEndChris/backendchris-infra` on GitHub (no README, licence or `.gitignore`), then the push itself.
+2. Approve buying the domain (0.2).
+3. Approve the server and cloud firewall (0.3). If Hetzner won't create a server for a new account, the fallback provider needs its own approval and decision record.
+4. Approve the uptime-monitoring account (0.7).
+5. Later, optional: a licence (unlicensed for now, by your choice).
+
+**Next steps**
+1. After approval: add the remote, push `main`, and check that all three CI jobs pass. Fix anything CI finds that differs from the local run.
+2. Mark 0.1 done here.
+3. Milestone 0.2 (domain), then 0.3 to 0.8 as guided steps on the server, recording each result against its acceptance criteria.
 
 ---
 
@@ -38,7 +55,9 @@ Each milestone is only done when its checks pass.
 - [x] `server/tests/test_verify.sh`: every `verify.sh` check prints FAIL, never PASS, when its command fails, is missing or finds a problem.
 - [x] No `.env` file is tracked (`git ls-files | grep -E '(^|/)\.env$'` prints nothing), and the files were checked for secrets before the first commit.
 - [x] Decision records 0001 to 0005 exist; 0004 is amended for the reserved address range and IPv4-only v1.
-- [ ] You've reviewed the repo and approved publishing it; it's pushed to GitHub.
+- [x] You've reviewed the repo (conditionally accepted 2026-12-09).
+- [x] Publication checks: commits use the GitHub noreply address; Gitleaks finds nothing in the working tree or the full history; CI workflow and badge added; `CLAUDE.md` added; repo left unlicensed.
+- [ ] You've approved the push, the repo is on GitHub, and the first CI run is green.
 
 ### Milestone 0.1 verification results (2026-12-09)
 
@@ -139,4 +158,5 @@ _Write down anything that differs from the plan, and why._
   2. `server/verify.sh`: every check is now fail-closed. Before, the Git check printed PASS when `git` failed or the directory wasn't a repo, and the port check printed PASS when `ss` failed. Added checks: daily upgrades actually configured in APT, Caddy at `172.30.0.2`, no web port on IPv6, A record present, no AAAA records. Added `server/tests/test_verify.sh`.
   3. **IPv4-only v1** (ADR 0004 amendment): no AAAA records, Caddy publishes on `0.0.0.0` only. `SETUP.md` step 9 no longer lists AAAA records.
   4. `.gitattributes` for LF line endings; `SETUP.md` step 10 explains validating a running Caddy with `exec`; `bind9-dnsutils` added in step 5 for `dig`; phase numbering mapped to the PRD in `README.md`.
+- **2026-12-09, publication checks (Claude Code):** added `.github/workflows/ci.yml` (verify.sh tests, script syntax, compose and Caddyfile validation, Caddy runtime test, Gitleaks on the full history) and `caddy/tests/test_runtime.sh` (the runtime test used for 0.1, moved into the repo). Added `CLAUDE.md`. The two existing commits were rewritten to use the GitHub noreply address; names, dates and contents are unchanged. Repo stays unlicensed for now. The CI workflow has not run yet: it runs for the first time on the push.
 - **2026-12-09, Hetzner availability:** Hetzner's website marks its shared cloud plans as currently unavailable, and since 26 June 2026 Hetzner has restricted new cloud servers for new customers because of hardware shortages. If the Console won't create a server for a new account, the fallback provider needs a new approval and a new decision record. Stated prices at the time of writing (excl. VAT, incl. IPv4): CX23 (2 vCPU, 4 GB) €5.99/month, CX33 (4 vCPU, 8 GB) €8.99/month. Check them again before buying.

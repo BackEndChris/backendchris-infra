@@ -1,0 +1,50 @@
+# Checks every push and pull request. Nothing here deploys or touches a server.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    name: Scripts and verify.sh tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax check every script
+        run: |
+          find . -name '*.sh' -not -path './.git/*' -print0 | xargs -0 -n1 bash -n
+      - name: verify.sh tests (stubbed, no server needed)
+        run: bash server/tests/test_verify.sh
+
+  caddy:
+    name: Caddy config and runtime
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose config and Caddyfile validation (production values)
+        working-directory: caddy
+        run: |
+          cp .env.example .env
+          docker compose config -q
+          docker compose run --rm caddy caddy validate --config /etc/caddy/Caddyfile
+          docker compose down -v
+          docker network rm web || true
+          rm .env
+      - name: Runtime test (DOMAIN=localhost, internal CA)
+        run: bash caddy/tests/test_runtime.sh
+
+  secrets:
+    name: Secret scan (full history)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0 \
+            git /repo --redact --no-banner -v

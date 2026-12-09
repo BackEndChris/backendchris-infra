@@ -1,5 +1,7 @@
 # backendchris-infra
 
+[![CI](https://github.com/BackEndChris/backendchris-infra/actions/workflows/ci.yml/badge.svg)](https://github.com/BackEndChris/backendchris-infra/actions/workflows/ci.yml)
+
 Shared infrastructure for `backendchris.dev`: the reverse proxy, the shared Docker network, server setup, backups, monitoring and recovery procedures.
 
 The three applications live in their own repos and deploy on their own:
@@ -25,7 +27,16 @@ env-examples/   Templates for every .env file on the server. Never real values.
 docs/           Phase plans, decision records and concept explanations.
 ```
 
-`server/tests/test_verify.sh` tests `server/verify.sh` without a server (see the file for how to run it).
+## Tests
+
+CI (`.github/workflows/ci.yml`) runs on every push and pull request. Nothing in it deploys or touches a server.
+
+| Test | What it checks | Run locally |
+| --- | --- | --- |
+| `server/tests/test_verify.sh` | Every `verify.sh` check passes on a healthy server and fails (never passes) on each kind of problem, using stubbed commands | `bash server/tests/test_verify.sh` (Linux) |
+| `caddy/tests/test_runtime.sh` | The real Caddy stack with `DOMAIN=localhost`: health, reserved address under any start order, limits, IPv4-only ports, headers, redirects, certificate persistence | `bash caddy/tests/test_runtime.sh` (needs Docker, ports 80/443 free) |
+| Caddyfile validation | `caddy validate` with the production values from `caddy/.env.example` | see `ci.yml` |
+| Gitleaks | No secrets anywhere in the Git history | see `ci.yml` |
 
 ## Rules
 
