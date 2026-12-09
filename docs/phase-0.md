@@ -13,30 +13,38 @@ This is the PRD's roadmap phase 1 ("Server"); see the numbering table in `README
 | # | Milestone | Cost | Who | Status |
 | --- | --- | --- | --- | --- |
 | 0.1 | Infra repo scaffold, docs and decision records | Free | Claude | **Done** (closed 2026-12-09) |
-| 0.2 | Buy the domain | Paid, **needs approval** | You | Not started |
-| 0.3 | Create the server and cloud firewall | Paid, **needs approval** | You | Not started |
-| 0.4 | Harden the server (SSH, updates, admin user) | Free | You, guided | Not started |
-| 0.5 | Install Docker, apply daemon settings, clone this repo | Free | You, guided | Not started |
-| 0.6 | DNS records and Caddy serving the placeholder over HTTPS | Free | You, guided | Not started |
-| 0.7 | Uptime monitoring with email alerts | Free account, **needs approval** | You | Not started |
-| 0.8 | Run `verify.sh`, outside checks, and close the phase | Free | Both | Not started |
+| 0.2 | Buy the domain | Paid, **needs approval** | You | Registered (Cloudflare); Cloudflare security checks pending; DNS not configured |
+| 0.3 | Create the server and cloud firewall | Paid, **needs approval** | You | **Blocked:** SSH key and firewall done; no server purchased because the CX23 is unavailable |
+| 0.4 | Harden the server (SSH, updates, admin user) | Free | You, guided | Waiting on 0.3 |
+| 0.5 | Install Docker, apply daemon settings, clone this repo | Free | You, guided | Waiting on 0.3 |
+| 0.6 | DNS records and Caddy serving the placeholder over HTTPS | Free | You, guided | Waiting on 0.3 |
+| 0.7 | Uptime monitoring with email alerts | Free account, **needs approval** | You | Waiting on 0.6 |
+| 0.8 | Run `verify.sh`, outside checks, and close the phase | Free | Both | Waiting on 0.3 to 0.7 |
 
 Purchases and account sign-ups are done by you, after you approve them. Claude never enters payment details or creates accounts.
 
 ## Current status (2026-12-09)
 
 - **Milestone 0.1:** **done**, closed 2026-12-09. Repo public on GitHub; first CI run green (script checks and `verify.sh` tests, Caddy config and runtime test, Gitleaks on the full history).
-- **Milestones 0.2 to 0.8:** not started. Every check that needs the real VPS, domain or monitoring account is still pending; none was ticked from a local run.
+- **Milestone 0.2:** domain `backendchris.dev` registered through Cloudflare (first year $8.20 before tax; advertised renewal $12.20/year). No DNS records exist. Cloudflare auto-renew and account 2FA are **not confirmed**.
+- **Milestone 0.3, blocked:** the SSH key (`id_ed25519_backendchris`, passphrase set) is created and its public half is uploaded to Hetzner as `backendchris-vps`. The cloud firewall `backendchris-web` exists with five IPv4 inbound rules (TCP 22, 80, 443, UDP 443, ICMP). **No server has been purchased.** The CX23 in Nuremberg (€7.13/month including IPv4 and VAT) was available briefly, then became unavailable; neither Nuremberg nor Falkenstein offers it now.
+- **Milestones 0.4 to 0.8:** all need the server and wait on 0.3. Every check that needs the real VPS, domain or monitoring account stays pending; none was ticked from a local run.
+- **Parallel work (approved 2026-12-09):** Phase 1, the portfolio app, may be developed locally in the separate `backendchris-portfolio` repo while 0.3 is blocked. See "Roadmap amendment" below.
 
 **Decisions waiting on you**
-1. Approve buying the domain (0.2).
-2. Approve the server and cloud firewall (0.3). If Hetzner won't create a server for a new account, the fallback provider needs its own approval and decision record.
-3. Approve the uptime-monitoring account (0.7).
+1. When the CX23 is available again, give final approval to buy it (`backendchris-prod-01`, Nuremberg or Falkenstein, Ubuntu 24.04, no backups or volumes). Check the price again first. A different provider or plan needs its own approval and a new decision record.
+2. Confirm the Cloudflare checks: auto-renew on, account 2FA on.
+3. Approve the uptime-monitoring account (0.7), when 0.6 is reached.
 4. Later, optional: a licence (unlicensed for now, by your choice).
 
-**Next steps**
-1. Milestone 0.2 (domain), once you approve the purchase.
-2. Then 0.3 to 0.8 as guided steps on the server, recording each result against its acceptance criteria.
+**Next steps: where infrastructure work resumes**
+1. Check Hetzner for the CX23 (Nuremberg, then Falkenstein). When it is available, get your approval and create the server with the existing key and firewall; follow `SETUP.md` step 2.
+2. Then 0.4 to 0.8 in order, recording each result against its acceptance criteria.
+3. Until then, repo work is limited to documentation and checks that need no server.
+
+## Roadmap amendment (2026-12-09)
+
+Provisioning the VPS is deferred until the CX23 is available again or you explicitly approve an alternative provider. Phase 1 local portfolio development may proceed in parallel with the remaining Phase 0 milestones, in its own repo and its own Claude Code conversation (`backendchris-portfolio`). Local work can't satisfy the production-dependent criteria: a deployed site, HTTPS, the automatic-rollback test and the trusted-proxy check on the real server all stay unticked until they have been run on the VPS. No architecture decision changes, including IPv4-only. This repo and its conversation stay responsible for the server, networking, Caddy and HTTPS, shared deployment infrastructure, monitoring, backups and recovery, and their documentation.
 
 ---
 
@@ -89,10 +97,14 @@ Run on Windows 10 with Docker Desktop 29.10.1 (Compose v5.8.1) and Git 2.55. Ima
 | IPv6 client addresses through Docker | Docker Desktop has no public IPv6 path; v1 avoids the question by being IPv4-only | Before IPv6 is ever enabled (ADR 0004) |
 
 **0.2 Domain**
-- [ ] The domain is registered in your name, with auto-renew on and registrar account 2FA enabled.
+- [x] `backendchris.dev` is registered through Cloudflare (first year $8.20 before tax; advertised renewal $12.20/year).
+- [ ] Auto-renew is on and Cloudflare account 2FA is enabled (**pending**: not yet confirmed).
+- [ ] No DNS records exist yet; they are added in 0.6 (A records only, "DNS only", see `SETUP.md` step 9).
 
 **0.3 Server**
-- [ ] The server runs Ubuntu 24.04 LTS, was created with your SSH key, and has the `backendchris-web` cloud firewall attached with only the rules from `SETUP.md` step 6.
+- [x] A dedicated SSH key exists (`id_ed25519_backendchris`, passphrase set; the private key never leaves your computer). The public key is uploaded to Hetzner as `backendchris-vps`. Reported by you; not checked from here.
+- [x] The `backendchris-web` cloud firewall exists with five inbound rules (TCP 22, 80, 443, UDP 443, ICMP), IPv4 sources only. Reported by you; not checked from here.
+- [ ] The server `backendchris-prod-01` runs Ubuntu 24.04 LTS, was created with that key, and has the firewall attached.
 
 **0.4 Hardening**
 - [ ] From your computer, `ssh root@SERVER_IP` is refused.
@@ -156,6 +168,13 @@ _Write down anything that differs from the plan, and why._
   2. `server/verify.sh`: every check is now fail-closed. Before, the Git check printed PASS when `git` failed or the directory wasn't a repo, and the port check printed PASS when `ss` failed. Added checks: daily upgrades actually configured in APT, Caddy at `172.30.0.2`, no web port on IPv6, A record present, no AAAA records. Added `server/tests/test_verify.sh`.
   3. **IPv4-only v1** (ADR 0004 amendment): no AAAA records, Caddy publishes on `0.0.0.0` only. `SETUP.md` step 9 no longer lists AAAA records.
   4. `.gitattributes` for LF line endings; `SETUP.md` step 10 explains validating a running Caddy with `exec`; `bind9-dnsutils` added in step 5 for `dig`; phase numbering mapped to the PRD in `README.md`.
+- **2026-12-09, milestones 0.2 and 0.3 prepared (Claude Code):**
+  - Domain registered through Cloudflare. The PRD's "one year's registration" estimate becomes $8.20 first year, then $12.20/year at the advertised renewal rate (check before each renewal).
+  - Server: CX23, Nuremberg, 2 vCPU / 4 GB / 40 GB SSD, Ubuntu 24.04 LTS, €7.13/month including IPv4 and VAT, no extra volumes or backups. Name changed from `backendchris-1` to `backendchris-prod-01` (`SETUP.md` step 2). Not yet purchased: awaiting your final configuration approval.
+  - DNS is at Cloudflare, so records must be **DNS only** (grey cloud), not proxied. Proxying would hide visitor IPs behind Cloudflare's and break the trusted-proxy design (ADR 0004). Noted in `SETUP.md` step 9.
+  - No `~/.ssh` folder existed on this computer, so nothing was at risk of being overwritten. The dedicated key is `id_ed25519_backendchris`.
+- **2026-12-09, firewall sources are IPv4 only:** `SETUP.md` step 6 said "Any" source, which includes IPv6. The firewall was created with IPv4 sources only, which matches the IPv4-only decision (ADR 0004). If the server has an IPv6 address, the firewall blocks all inbound IPv6, including SSH over IPv6, which is fine. `SETUP.md` now says so.
+- **2026-12-09, CX23 unavailable (blocker for 0.3):** the CX23 was briefly available at €7.13/month, then sold out before purchase, in both German locations. Provisioning is deferred (see "Roadmap amendment"). Hetzner's availability problem was already noted below; a fallback provider still needs its own approval and decision record.
 - **2026-12-09, publication checks (Claude Code):** added `.github/workflows/ci.yml` (verify.sh tests, script syntax, compose and Caddyfile validation, Caddy runtime test, Gitleaks on the full history) and `caddy/tests/test_runtime.sh` (the runtime test used for 0.1, moved into the repo). Added `CLAUDE.md`. The two existing commits were rewritten to use the GitHub noreply address; names, dates and contents are unchanged. Repo stays unlicensed for now. The CI workflow has not run yet: it runs for the first time on the push.
 - **2026-12-09, milestone 0.1 closed:** pushed to the public repo `BackEndChris/backendchris-infra`; first CI run green with no fixes needed. On GitHub's runner `dig` is installed, so the "dig not installed" case in `test_verify.sh` is skipped there (20 of 21 cases run); it ran locally.
 - **2026-12-09, Hetzner availability:** Hetzner's website marks its shared cloud plans as currently unavailable, and since 26 June 2026 Hetzner has restricted new cloud servers for new customers because of hardware shortages. If the Console won't create a server for a new account, the fallback provider needs a new approval and a new decision record. Stated prices at the time of writing (excl. VAT, incl. IPv4): CX23 (2 vCPU, 4 GB) €5.99/month, CX33 (4 vCPU, 8 GB) €8.99/month. Check them again before buying.

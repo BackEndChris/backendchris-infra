@@ -1,6 +1,9 @@
 # CLAUDE.md
 
-Shared infrastructure for `backendchris.dev` (portfolio + Pokemon API + RouteWise on one VPS). Start each session by reading `docs/phase-0.md` (current milestone, status, open decisions) and the PRD (kept outside this repo, in the project folder, as "Personal Portfolio Website — PRD & Roadmap.md").
+Shared infrastructure for `backendchris.dev` (portfolio + Pokemon API + RouteWise on one VPS).
+
+## This repo's responsibility
+`backendchris-infra` and the Claude Code conversation for it own only: server provisioning and configuration, networking and firewalls, Caddy and HTTPS, shared deployment infrastructure, monitoring, backups and recovery, and the documentation and verification of those. The portfolio app is built in the separate `backendchris-portfolio` repo and conversation; the Pokemon API and RouteWise have their own repos. Don't implement app code here. If an app needs something from the infra (a network, a hostname, an env var), record it in the infra docs and `env-examples/`. Local app work never satisfies production-dependent acceptance criteria; those stay unticked until run on the real VPS. Start each session by reading `docs/phase-0.md` (current milestone, status, blockers, open decisions) and the PRD (kept outside this repo, in the project folder, as "Personal Portfolio Website — PRD & Roadmap.md").
 
 ## Hard rules
 - **Approval first** for anything paid, any account sign-up, buying the domain, provisioning servers, public deploys, pushing to GitHub, and any architectural change. The owner does purchases and sign-ups; never enter payment details or credentials.

@@ -12,11 +12,24 @@ These steps are written down by hand on purpose. With one server, a clear docume
 
 **What:** in PowerShell on Windows (or any terminal):
 
+First check that the key name is free, so nothing is overwritten:
+
 ```powershell
-ssh-keygen -t ed25519 -C "backendchris-vps"
+Test-Path $env:USERPROFILE\.ssh\id_ed25519_backendchris     # must print False
 ```
 
-Accept the default path and set a passphrase. This creates two files: `id_ed25519` (private, never shared) and `id_ed25519.pub` (public, safe to give to the server).
+Then create a key used for this server only:
+
+```powershell
+New-Item -ItemType Directory -Force $env:USERPROFILE\.ssh | Out-Null
+ssh-keygen -t ed25519 -C "backendchris-vps" -f $env:USERPROFILE\.ssh\id_ed25519_backendchris
+```
+
+When asked, set a passphrase. This creates two files: `id_ed25519_backendchris` (private, never shared, never pasted anywhere) and `id_ed25519_backendchris.pub` (public, safe to give to the server). Print only the public one:
+
+```powershell
+Get-Content $env:USERPROFILE\.ssh\id_ed25519_backendchris.pub
+```
 
 **Why:** SSH keys replace passwords for logging in to the server. A bot can guess a password; it can't guess a key. Step 4 turns password logins off completely.
 
@@ -29,11 +42,11 @@ In the Hetzner Console:
 | Location | Nuremberg or Falkenstein (Germany) | Close to you and your visitors, EU data protection |
 | Image | Ubuntu 24.04 LTS | Long-term support: security updates until 2029 |
 | Type | Shared vCPU, x86, 2 vCPU / 4 GB RAM (CX23 or the closest available) | Enough for Caddy, three small apps and two small Postgres databases |
-| Networking | Public IPv4 + IPv6 | The site is served over IPv4 only in v1 (no AAAA records, see `docs/decisions/0004`). IPv6 stays on for outbound traffic and SSH. |
-| SSH key | Paste the contents of `id_ed25519.pub` | The server is created with key login only |
+| Networking | Public IPv4 + IPv6 | The site is served over IPv4 only in v1 (no AAAA records, see `docs/decisions/0004`). An IPv6 address, if assigned, is used for outbound traffic only: the firewall below allows no inbound IPv6. |
+| SSH key | Paste the contents of `id_ed25519_backendchris.pub` | The server is created with key login only |
 | Firewall | Create one now (see step 6) and attach it | The server is never exposed without it |
 | Backups | Off | Backups are handled by our own scripts (Phase 1). Hetzner's paid backups are an optional extra. |
-| Name | `backendchris-1` | |
+| Name | `backendchris-prod-01` | |
 
 ## 3. First login and an admin user
 
@@ -86,11 +99,11 @@ In the Hetzner Console, create a firewall named `backendchris-web` with these **
 
 | Protocol | Port | Source | Purpose |
 | --- | --- | --- | --- |
-| TCP | 22 | Any (or your home IP) | SSH |
-| TCP | 80 | Any | HTTP, redirected to HTTPS |
-| TCP | 443 | Any | HTTPS |
-| UDP | 443 | Any | HTTP/3 |
-| ICMP | | Any | Ping, for diagnosis |
+| TCP | 22 | Any IPv4 (or your home IP) | SSH |
+| TCP | 80 | Any IPv4 | HTTP, redirected to HTTPS |
+| TCP | 443 | Any IPv4 | HTTPS |
+| UDP | 443 | Any IPv4 | HTTP/3 |
+| ICMP | | Any IPv4 | Ping, for diagnosis |
 
 Everything else inbound is blocked. Outbound stays open.
 
@@ -136,6 +149,8 @@ sudo systemctl restart docker
 | --- | --- | --- | --- |
 | A | `@` | server IPv4 | 300 |
 | A | `www` | server IPv4 | 300 |
+
+**If DNS is at Cloudflare, set every record to "DNS only" (grey cloud), not "Proxied" (orange).** Proxying makes Cloudflare answer instead of your server: visitors' IPs would arrive as Cloudflare's, which breaks the trusted-proxy rule in `docs/decisions/0004`, and Caddy's certificate request would pass through Cloudflare too.
 
 **No AAAA (IPv6) records in v1.** Docker would pass IPv6 visitors to Caddy from one shared internal address, which breaks per-IP rate limits. IPv6 is added only after that's been fixed and verified on this server (`docs/decisions/0004`, amendment). If the registrar created AAAA records automatically, delete them.
 
