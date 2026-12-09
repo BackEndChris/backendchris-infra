@@ -63,7 +63,7 @@ Each milestone is only done when its checks pass.
 - [x] Decision records 0001 to 0005 exist; 0004 is amended for the reserved address range and IPv4-only v1.
 - [x] You've reviewed the repo (conditionally accepted 2026-12-09).
 - [x] Publication checks: commits use the GitHub noreply address; Gitleaks finds nothing in the working tree or the full history; CI workflow and badge added; `CLAUDE.md` added; repo left unlicensed.
-- [x] You've approved the push, the repo is on GitHub (`BackEndChris/backendchris-infra`, public), and the first CI run is green ([run 48304127913](https://github.com/BackEndChris/backendchris-infra/actions/runs/48304127913), commit `27d2189`: all three jobs passed).
+- [x] You've approved the push, the repo is on GitHub (`BackEndChris/backendchris-infra`, public), and the first CI run is green ([run 48304127913](https://github.com/BackEndChris/backendchris-infra/actions/runs/48304127913), commit `27d2189`, rewritten to `0f4d73a` on 2026-12-09 when automatic AI attribution was removed from history; same tree, and the run is the evidence for the original commit: all three jobs passed).
 
 ### Milestone 0.1 verification results (2026-12-09)
 
