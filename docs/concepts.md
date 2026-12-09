@@ -28,6 +28,7 @@ Plain explanations of the infrastructure ideas this project uses: what each one 
 ### DNS
 **What:** the internet's address book. An **A record** maps a name to an IPv4 address, and an **AAAA record** maps it to an IPv6 address. **TTL** is how long other computers may cache the answer.
 **Problem it solves:** people type `backendchris.dev`, not `203.0.113.7`. DNS turns the name into the number.
+**Here:** v1 publishes A records only, no AAAA records, until IPv6 visitors' addresses are proven to reach the apps correctly (`docs/decisions/0004`).
 
 ### Reverse proxy
 **What:** one program that receives every incoming web request and passes it to the right app behind it, based on the hostname or path.

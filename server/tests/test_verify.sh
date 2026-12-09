@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Tests for server/verify.sh, without a real server.
+#
+# Every outside command verify.sh calls (sshd, systemctl, apt-config,
+# timedatectl, docker, git, ss, dig, curl, id) is replaced by a small stub
+# whose answers each test case sets through T_* variables. The cases check
+# that a healthy server prints only PASS, and that each kind of problem,
+# including a command that fails or is missing, prints FAIL rather than PASS.
+#
+# Run on Linux (needs bash, coreutils, grep, awk), for example:
+#   docker run --rm -v "$PWD:/repo:ro" debian:stable-slim bash /repo/server/tests/test_verify.sh
+# The local run for milestone 0.1 used postgres:18 (Debian 13), already on the machine.
+
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+VERIFY="$HERE/../verify.sh"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+STUBS="$WORK/stubs"; mkdir -p "$STUBS"
+
+stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$STUBS/$1"; chmod +x "$STUBS/$1"; }
+
+stub id          'echo 0'
+stub sshd        '[ "${T_SSHD-}" = FAIL ] && exit 255; printf "%s\n" "$T_SSHD"'
+stub systemctl   'case " ${T_SYSTEMCTL_FAIL-} " in *" $1:$2 "*) exit 1;; esac; echo ok'
+stub apt-config  '[ "${T_APT-}" = FAIL ] && exit 1; printf "%s\n" "$T_APT"'
+stub timedatectl 'echo "$T_TZ"'
+stub docker '
+case "$1 $2" in
+  "network inspect") [ "${T_NO_NETWORK-}" = 1 ] && exit 1; echo "[{}]";;
+  "volume inspect")  [ "${T_NO_VOLUME-}" = 1 ] && exit 1; echo "[{}]";;
+  inspect*)
+    [ "${T_NO_CADDY-}" = 1 ] && { echo "No such object" >&2; exit 1; }
+    case "$3" in *Health*) echo "$T_CADDY_HEALTH";; *Networks*) echo "$T_CADDY_IP";; esac;;
+  *) exit 1;;
+esac'
+stub git         '[ "${T_GIT-}" = FAIL ] && { echo "fatal: detected dubious ownership" >&2; exit 128; }; printf "%s\n" "$T_GIT"'
+stub ss          '[ "${T_SS-}" = FAIL ] && exit 1; printf "%s\n" "$T_SS"'
+stub curl '
+for a in "$@"; do last="$a"; done
+case "$*" in
+  *"%{http_code}"*) printf "%s" "$T_HTTP_CODE";;
+  *"-sI http://"*)  printf "HTTP/1.1 308 Permanent Redirect\r\nLocation: https://%s/\r\n" "$T_DOMAIN";;
+  *"-sI https://www."*) printf "HTTP/2 301\r\nlocation: https://%s/\r\n" "$T_DOMAIN";;
+  *"-sI https://"*) printf "HTTP/2 200\r\nstrict-transport-security: max-age=31536000\r\n";;
+esac'
+if [ "${NO_DIG_STUB-}" != 1 ]; then
+  stub dig '[ "${T_DIG-}" = FAIL ] && exit 9; case "$2" in A) printf "%s" "$T_A";; AAAA) case "$3" in www.*) printf "%s" "$T_AAAA_WWW";; *) printf "%s" "$T_AAAA";; esac;; esac'
+fi
+
+# A healthy server.
+GOOD_SS='udp UNCONN 0 0 127.0.0.53%lo:53 0.0.0.0:*
+udp UNCONN 0 0 172.31.1.100%eth0:68 0.0.0.0:*
+udp UNCONN 0 0 [fe80::1]%eth0:546 [::]:*
+udp UNCONN 0 0 0.0.0.0:443 0.0.0.0:*
+tcp LISTEN 0 4096 0.0.0.0:22 0.0.0.0:*
+tcp LISTEN 0 4096 [::]:22 [::]:*
+tcp LISTEN 0 4096 0.0.0.0:80 0.0.0.0:*
+tcp LISTEN 0 4096 0.0.0.0:443 0.0.0.0:*'
+good_env() {
+  export T_DOMAIN=example.test
+  export T_SSHD=$'permitrootlogin no\npasswordauthentication no\nkbdinteractiveauthentication no'
+  export T_SYSTEMCTL_FAIL='' T_TZ=Etc/UTC T_NO_NETWORK=0 T_NO_VOLUME=0 T_NO_CADDY=0
+  export T_APT=$'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";'
+  export T_CADDY_HEALTH=healthy T_CADDY_IP=172.30.0.2
+  export T_GIT=$'README.md\ncaddy/.env.example\ncaddy/compose.yml'
+  export T_SS="$GOOD_SS" T_HTTP_CODE=200
+  export T_DIG='' T_A=203.0.113.7 T_AAAA='' T_AAAA_WWW=''
+  INFRA="$WORK/infra"; rm -rf "$INFRA"; mkdir -p "$INFRA/caddy"
+  echo 'DOMAIN=example.test' > "$INFRA/caddy/.env"; chmod 600 "$INFRA/caddy/.env"
+  echo '{"log-opts":{"max-size":"10m"}}' > "$WORK/daemon.json"
+}
+
+PASSED=0; FAILED=0
+run_verify() { INFRA_DIR="$INFRA" DAEMON_JSON="$WORK/daemon.json" PATH="$STUBS:$PATH" bash "$VERIFY" "$T_DOMAIN" 2>&1; }
+# case "<name>" "<expected FAIL line, or empty for none>" <expected exit code>
+case_() {
+  local name="$1" expect="$2" code="$3" out rc
+  out="$(run_verify)"; rc=$?
+  local ok=1
+  [ "$rc" -eq "$code" ] || ok=0
+  if [ -z "$expect" ]; then grep -q '^FAIL' <<<"$out" && ok=0
+  else grep -qF "FAIL  $expect" <<<"$out" || ok=0; fi
+  if [ "$ok" = 1 ]; then echo "ok    $name"; PASSED=$((PASSED + 1))
+  else echo "FAIL  $name (exit $rc, wanted $code)"; sed 's/^/        /' <<<"$out"; FAILED=$((FAILED + 1)); fi
+}
+
+good_env;                                     case_ "healthy server: all PASS"                 ""  0
+good_env; T_SSHD=FAIL;                        case_ "sshd -T fails"                            "could not read the SSH server config" 1
+good_env; T_SSHD=$'permitrootlogin yes\npasswordauthentication no\nkbdinteractiveauthentication no'
+                                              case_ "root login allowed"                       "root login disabled" 1
+good_env; T_APT='APT::Periodic::Unattended-Upgrade "0";'
+                                              case_ "unattended upgrades switched off in APT"  "daily unattended upgrades configured" 1
+good_env; T_APT=FAIL;                         case_ "apt-config fails"                         "daily unattended upgrades configured" 1
+good_env; T_SYSTEMCTL_FAIL='is-active:docker'; case_ "docker not running"                       "docker running" 1
+good_env; T_NO_CADDY=1;                       case_ "caddy container missing"                  "caddy container healthy" 2
+good_env; T_CADDY_IP=172.30.0.129;            case_ "caddy lost its reserved address"          "caddy has the trusted address 172.30.0.2" 1
+good_env; chmod 644 "$INFRA/caddy/.env";      case_ ".env readable by others"                  "caddy/.env is mode 600" 1
+good_env; T_GIT=FAIL;                         case_ "git fails (not a repo / dubious ownership)" "no .env tracked by git" 1
+good_env; T_GIT=$'README.md\ncaddy/.env';     case_ ".env tracked by git"                      "no .env tracked by git" 1
+good_env; T_SS=FAIL;                          case_ "ss fails"                                 "could not list listening ports" 1
+good_env; T_SS='';                            case_ "ss prints nothing"                        "could not list listening ports" 1
+good_env; T_SS="$GOOD_SS"$'\ntcp LISTEN 0 4096 0.0.0.0:5432 0.0.0.0:*'
+                                              case_ "database port published"                  "unexpected listening ports: 0.0.0.0:5432" 1
+good_env; T_SS="$GOOD_SS"$'\ntcp LISTEN 0 4096 [::]:443 [::]:*'
+                                              case_ "web port listening on IPv6"               "web ports listening on IPv6: [::]:443" 1
+good_env; T_AAAA=2001:db8::1;                 case_ "AAAA record published"                    "no AAAA record for" 1
+good_env; T_AAAA_WWW=2001:db8::1;             case_ "AAAA record on www"                       "no AAAA record for" 1
+good_env; T_A='';                             case_ "no A record"                              "an A record exists" 1
+good_env; T_DIG=FAIL;                         case_ "dig fails"                                "no AAAA record for" 2
+good_env; T_HTTP_CODE=502;                    case_ "site answers 502"                         "https://example.test answers 200" 1
+
+if ! command -v dig >/dev/null 2>&1; then
+  rm -f "$STUBS/dig"
+  good_env;                                   case_ "dig not installed"                        "dig not installed" 1
+fi
+
+echo
+echo "$PASSED passed, $FAILED failed"
+[ "$FAILED" -eq 0 ]

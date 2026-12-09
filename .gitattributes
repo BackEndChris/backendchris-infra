@@ -1,0 +1,4 @@
+# Everything in this repo runs on Linux. Keep LF line endings in the
+# working copy on every OS, so a script copied from a Windows checkout
+# never fails with "$'\r': command not found".
+* text=auto eol=lf

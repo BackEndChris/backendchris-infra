@@ -29,7 +29,7 @@ In the Hetzner Console:
 | Location | Nuremberg or Falkenstein (Germany) | Close to you and your visitors, EU data protection |
 | Image | Ubuntu 24.04 LTS | Long-term support: security updates until 2029 |
 | Type | Shared vCPU, x86, 2 vCPU / 4 GB RAM (CX23 or the closest available) | Enough for Caddy, three small apps and two small Postgres databases |
-| Networking | Public IPv4 + IPv6 | IPv4 is still needed by many visitors |
+| Networking | Public IPv4 + IPv6 | The site is served over IPv4 only in v1 (no AAAA records, see `docs/decisions/0004`). IPv6 stays on for outbound traffic and SSH. |
 | SSH key | Paste the contents of `id_ed25519.pub` | The server is created with key login only |
 | Firewall | Create one now (see step 6) and attach it | The server is never exposed without it |
 | Backups | Off | Backups are handled by our own scripts (Phase 1). Hetzner's paid backups are an optional extra. |
@@ -73,7 +73,7 @@ sudo sshd -t && sudo systemctl reload ssh
 ## 5. Automatic security updates
 
 ```bash
-sudo apt install -y unattended-upgrades
+sudo apt install -y unattended-upgrades bind9-dnsutils   # dig, used by verify.sh
 sudo dpkg-reconfigure -plow unattended-upgrades   # answer "Yes"
 sudo timedatectl set-timezone UTC
 ```
@@ -135,15 +135,15 @@ sudo systemctl restart docker
 | Type | Name | Value | TTL |
 | --- | --- | --- | --- |
 | A | `@` | server IPv4 | 300 |
-| AAAA | `@` | server IPv6 | 300 |
 | A | `www` | server IPv4 | 300 |
-| AAAA | `www` | server IPv6 | 300 |
 
-The `pokemon` and `routewise` records are added in Phase 4. Raise the TTL to 3600 once everything works.
+**No AAAA (IPv6) records in v1.** Docker would pass IPv6 visitors to Caddy from one shared internal address, which breaks per-IP rate limits. IPv6 is added only after that's been fixed and verified on this server (`docs/decisions/0004`, amendment). If the registrar created AAAA records automatically, delete them.
+
+The `pokemon` and `routewise` A records are added in Phase 4. Raise the TTL to 3600 once everything works.
 
 **Why:** DNS is the internet's address book. These records tell browsers that `backendchris.dev` lives at your server's IP. Caddy can only get a certificate once they point to the server. The low TTL means a mistake is fixed within 5 minutes instead of an hour.
 
-**Check:** `nslookup backendchris.dev` shows the server's IP.
+**Check (on the server):** `dig +short A backendchris.dev` shows the server's IPv4 address, and `dig +short AAAA backendchris.dev` prints nothing. On Windows, `nslookup -type=AAAA backendchris.dev` must show no address.
 
 ## 10. Start Caddy
 
@@ -157,6 +157,13 @@ docker compose logs -f caddy      # watch for "certificate obtained successfully
 ```
 
 **Check:** `https://backendchris.dev` shows the placeholder page with a valid lock icon.
+
+**Changing the Caddyfile later:** once Caddy is running, `docker compose run` can't be used to validate, because the temporary container asks for Caddy's fixed address and fails with "Address already in use". Validate and reload inside the running container instead, which also avoids downtime:
+
+```bash
+docker compose exec caddy caddy validate --config /etc/caddy/Caddyfile
+docker compose exec -w /etc/caddy caddy caddy reload --config /etc/caddy/Caddyfile
+```
 
 ## 11. Verify everything
 

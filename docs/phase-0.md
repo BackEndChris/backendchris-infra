@@ -4,13 +4,15 @@
 
 **Scope is frozen** as of 2026-12-09 (PRD v1). Anything not listed here or in the PRD needs approval before it's added.
 
+This is the PRD's roadmap phase 1 ("Server"); see the numbering table in `README.md`.
+
 ---
 
 ## Milestones
 
 | # | Milestone | Cost | Who | Status |
 | --- | --- | --- | --- | --- |
-| 0.1 | Infra repo scaffold, docs and decision records | Free | Claude | Done, awaiting review |
+| 0.1 | Infra repo scaffold, docs and decision records | Free | Claude | Fixes applied and verified locally; awaiting your review (acceptance gate) |
 | 0.2 | Buy the domain | Paid, **needs approval** | You | Not started |
 | 0.3 | Create the server and cloud firewall | Paid, **needs approval** | You | Not started |
 | 0.4 | Harden the server (SSH, updates, admin user) | Free | You, guided | Not started |
@@ -28,12 +30,46 @@ Purchases and account sign-ups are done by you, after you approve them. Claude n
 Each milestone is only done when its checks pass.
 
 **0.1 Infra repo**
-- [ ] The repo has the structure described in `README.md`.
-- [x] `docker compose config` validates `caddy/compose.yml`; `bash -n` passes for every script; the port check in `verify.sh` flags an unexpected port in a test.
-- [ ] `caddy validate` passes for the Caddyfile. This runs on the server in milestone 0.6 (step 10 of `SETUP.md`), since Caddy can't be run in the build environment.
-- [x] No `.env` file is tracked (`git ls-files | grep -E '(^|/)\.env$'` prints nothing).
-- [x] Decision records 0001 to 0005 exist.
-- [ ] You've reviewed the repo and it's pushed to GitHub.
+- [x] The repo has the structure described in `README.md`.
+- [x] `docker compose config` validates `caddy/compose.yml` (with a `.env` present); `bash -n` passes for every script.
+- [x] `caddy validate` passes for the Caddyfile, with the pinned image `caddy:2.10.2-alpine`, for both `DOMAIN=backendchris.dev` and `DOMAIN=localhost`. A deliberately broken Caddyfile fails.
+- [x] Caddy runs locally: healthy, at `172.30.0.2`, resource limits applied, web ports on IPv4 only, placeholder and security headers served, redirects work, and certificates survive `down`/`up`.
+- [x] Caddy keeps `172.30.0.2` whatever order containers start in.
+- [x] `server/tests/test_verify.sh`: every `verify.sh` check prints FAIL, never PASS, when its command fails, is missing or finds a problem.
+- [x] No `.env` file is tracked (`git ls-files | grep -E '(^|/)\.env$'` prints nothing), and the files were checked for secrets before the first commit.
+- [x] Decision records 0001 to 0005 exist; 0004 is amended for the reserved address range and IPv4-only v1.
+- [ ] You've reviewed the repo and approved publishing it; it's pushed to GitHub.
+
+### Milestone 0.1 verification results (2026-12-09)
+
+Run on Windows 10 with Docker Desktop 29.10.1 (Compose v5.8.1) and Git 2.55. Image: `caddy:2.10.2-alpine`, digest `sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d`.
+
+**Verified locally**
+
+| Check | Result |
+| --- | --- |
+| Secret scan of the original scaffold (keys, tokens, private keys, passwords, emails, IPs) | Only placeholders (`you@example.com`, `203.0.113.7`) and the private subnet |
+| `.gitignore` blocks `caddy/.env` and `*.env`; a force-added `.env` is detected | Pass |
+| Line endings | All files LF; `.gitattributes` keeps them LF on Windows checkouts |
+| `docker compose config` | Pass with a `.env`; without one it stops with "env file not found", as intended |
+| `caddy validate` (production values, local values, broken file) | Pass, pass, fails as expected |
+| Caddy runtime, with `DOMAIN=localhost` (Caddy's internal CA, no Let's Encrypt) | 22 of 22 checks pass: health check (busybox `wget` to the admin API), address `172.30.0.2`, 256 MB / 0.5 CPU limits, ports `0.0.0.0` only, 200 with placeholder, HSTS, `nosniff`, `X-Frame-Options`, no `Server` header, HTTP→HTTPS and `www`→main redirects, certificates reused after `down`/`up` |
+| Startup order: 3 app containers join `web` while Caddy is stopped, then Caddy starts; then `down`/`up` with the apps still attached | Apps get `.129` to `.131`; Caddy is healthy at `.2` both times |
+| Same startup-order test on the original `compose.yml` (control) | Fails: the first app takes `.2`, and Caddy can't start ("Address already in use") |
+| `docker compose run ... caddy validate` while Caddy is running | Fails ("Address already in use"), so `SETUP.md` step 10 now uses `docker compose exec` for later changes; `exec validate` and `exec reload` pass |
+| `server/tests/test_verify.sh` (in a Debian 13 container) | 21 of 21 cases pass, including: `sshd -T`, `apt-config`, `git`, `ss` or `dig` failing or missing; `.env` tracked; wrong mode; database port published; web port on IPv6; AAAA record; Caddy at the wrong address |
+
+**Needs the real VPS (milestones 0.3 to 0.8)**
+
+| Check | Why it can't be checked locally | Where |
+| --- | --- | --- |
+| Let's Encrypt certificate for the real domain, and renewal | Needs public DNS pointing at the server | 0.6 |
+| Persistence test against Let's Encrypt (no new certificate after `down`/`up`) | Verified locally with the internal CA only | 0.6 |
+| HTTP/3 over UDP 443 from outside | Needs a public address | 0.6 |
+| `verify.sh` against the real system (sshd, systemd, apt, `ss`, DNS) | Covered with stubs only | 0.8 |
+| SSH hardening and the cloud firewall | Needs the server and Hetzner Console | 0.3, 0.4 |
+| Uptime alerts | Needs the monitoring account | 0.7 |
+| IPv6 client addresses through Docker | Docker Desktop has no public IPv6 path; v1 avoids the question by being IPv4-only | Before IPv6 is ever enabled (ADR 0004) |
 
 **0.2 Domain**
 - [ ] The domain is registered in your name, with auto-renew on and registrar account 2FA enabled.
@@ -53,6 +89,7 @@ Each milestone is only done when its checks pass.
 
 **0.6 DNS and Caddy**
 - [ ] `https://backendchris.dev` shows the placeholder with a valid certificate.
+- [ ] DNS has A records only: `dig +short AAAA backendchris.dev` and `dig +short AAAA www.backendchris.dev` print nothing (IPv4-only v1, ADR 0004).
 - [ ] `http://backendchris.dev` and `https://www.backendchris.dev` both redirect to `https://backendchris.dev`.
 - [ ] **Persistence test:** `docker compose down && docker compose up -d` in `caddy/` brings the site back **without** requesting a new certificate (the logs show no new "certificate obtained" line). This proves the certificates live in the volume.
 
@@ -97,4 +134,9 @@ Nothing else in Phase 0 costs money.
 
 _Write down anything that differs from the plan, and why._
 
+- **2026-12-09, milestone 0.1 review (Claude Code):** four corrections to Cowork's scaffold, approved by you.
+  1. `caddy/compose.yml`: `ip_range: 172.30.0.128/25`, so no app container can take Caddy's fixed address. Reproduced and fixed locally.
+  2. `server/verify.sh`: every check is now fail-closed. Before, the Git check printed PASS when `git` failed or the directory wasn't a repo, and the port check printed PASS when `ss` failed. Added checks: daily upgrades actually configured in APT, Caddy at `172.30.0.2`, no web port on IPv6, A record present, no AAAA records. Added `server/tests/test_verify.sh`.
+  3. **IPv4-only v1** (ADR 0004 amendment): no AAAA records, Caddy publishes on `0.0.0.0` only. `SETUP.md` step 9 no longer lists AAAA records.
+  4. `.gitattributes` for LF line endings; `SETUP.md` step 10 explains validating a running Caddy with `exec`; `bind9-dnsutils` added in step 5 for `dig`; phase numbering mapped to the PRD in `README.md`.
 - **2026-12-09, Hetzner availability:** Hetzner's website marks its shared cloud plans as currently unavailable, and since 26 June 2026 Hetzner has restricted new cloud servers for new customers because of hardware shortages. If the Console won't create a server for a new account, the fallback provider needs a new approval and a new decision record. Stated prices at the time of writing (excl. VAT, incl. IPv4): CX23 (2 vCPU, 4 GB) €5.99/month, CX33 (4 vCPU, 8 GB) €8.99/month. Check them again before buying.

@@ -25,11 +25,26 @@ env-examples/   Templates for every .env file on the server. Never real values.
 docs/           Phase plans, decision records and concept explanations.
 ```
 
+`server/tests/test_verify.sh` tests `server/verify.sh` without a server (see the file for how to run it).
+
 ## Rules
 
 - **No secrets in Git.** Real `.env` files exist only on the server, with permissions `600`. This repo holds `.env.example` templates only, and `.gitignore` blocks `.env`.
 - **No extra tooling without a concrete need.** Docker Compose and documented manual steps cover the server. No Kubernetes, Terraform or Ansible.
 - **Every important decision gets a record** in `docs/decisions/`, with the reason and the alternatives considered.
+
+## Phase numbering
+
+This repo numbers the phases from 0. The PRD's roadmap numbers the same six phases from 1:
+
+| This repo | PRD | Phase |
+| --- | --- | --- |
+| Phase 0 | 1 | Server |
+| Phase 1 | 2 | Portfolio |
+| Phase 2 | 3 | Admin panel |
+| Phase 3 | 4 | CV requests |
+| Phase 4 | 5 | Project APIs |
+| Phase 5 | 6 | Demos and launch |
 
 ## Where to start
 

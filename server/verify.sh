@@ -2,10 +2,20 @@
 # Checks that the server matches server/SETUP.md.
 # Usage (on the server): sudo bash /srv/infra/server/verify.sh backendchris.dev
 # Every line should print PASS. Exit code is the number of failures.
+#
+# Every check is fail-closed: if a command is missing, errors or returns
+# nothing it can judge, the check prints FAIL, never PASS.
+#
+# Paths can be overridden for testing (server/tests/test_verify.sh):
+#   INFRA_DIR (default /srv/infra), DAEMON_JSON (default /etc/docker/daemon.json)
 
 set -u
 
 DOMAIN="${1:-}"
+INFRA_DIR="${INFRA_DIR:-/srv/infra}"
+DAEMON_JSON="${DAEMON_JSON:-/etc/docker/daemon.json}"
+CADDY_CONTAINER=caddy-caddy-1
+CADDY_IP=172.30.0.2
 FAILS=0
 
 pass() { printf 'PASS  %s\n' "$1"; }
@@ -26,37 +36,73 @@ if [ -z "$DOMAIN" ]; then
 fi
 
 echo "== SSH"
-SSHD="$(sshd -T 2>/dev/null)"
-check "root login disabled"           grep -qx 'permitrootlogin no' <<<"$SSHD"
-check "password login disabled"       grep -qx 'passwordauthentication no' <<<"$SSHD"
-check "keyboard-interactive disabled" grep -qx 'kbdinteractiveauthentication no' <<<"$SSHD"
+if SSHD="$(sshd -T 2>/dev/null)" && [ -n "$SSHD" ]; then
+  check "root login disabled"           grep -qx 'permitrootlogin no' <<<"$SSHD"
+  check "password login disabled"       grep -qx 'passwordauthentication no' <<<"$SSHD"
+  check "keyboard-interactive disabled" grep -qx 'kbdinteractiveauthentication no' <<<"$SSHD"
+else
+  fail "could not read the SSH server config (sshd -T failed)"
+fi
 
 echo "== Updates and time"
-check "unattended-upgrades enabled"   systemctl is-enabled unattended-upgrades
-check "timezone is UTC"               bash -c '[ "$(timedatectl show -p Timezone --value)" = "Etc/UTC" ] || [ "$(timedatectl show -p Timezone --value)" = "UTC" ]'
+check "unattended-upgrades service enabled" systemctl is-enabled unattended-upgrades
+# The service being enabled is not enough: APT only runs it daily when
+# APT::Periodic::Unattended-Upgrade is "1" (set by dpkg-reconfigure in SETUP step 5).
+check "daily unattended upgrades configured" bash -c \
+  'out="$(apt-config dump)" || exit 1; grep -qE "^APT::Periodic::Unattended-Upgrade \"1\";" <<<"$out"'
+check "timezone is UTC" bash -c \
+  'tz="$(timedatectl show -p Timezone --value)" || exit 1; [ "$tz" = "Etc/UTC" ] || [ "$tz" = "UTC" ]'
 
 echo "== Docker"
 check "docker running"                systemctl is-active docker
-check "log rotation configured"       grep -q '"max-size"' /etc/docker/daemon.json
+check "log rotation configured"       grep -q '"max-size"' "$DAEMON_JSON"
 check "shared 'web' network exists"   docker network inspect web
 check "caddy_data volume exists"      docker volume inspect caddy_data
-check "caddy container healthy"       bash -c '[ "$(docker inspect -f "{{.State.Health.Status}}" caddy-caddy-1)" = "healthy" ]'
+check "caddy container healthy" bash -c \
+  "s=\"\$(docker inspect -f '{{.State.Health.Status}}' $CADDY_CONTAINER)\" || exit 1; [ \"\$s\" = healthy ]"
+check "caddy has the trusted address $CADDY_IP" bash -c \
+  "a=\"\$(docker inspect -f '{{(index .NetworkSettings.Networks \"web\").IPAddress}}' $CADDY_CONTAINER)\" || exit 1; [ \"\$a\" = $CADDY_IP ]"
 
 echo "== Secrets"
-ENV_FILE=/srv/infra/caddy/.env
+ENV_FILE="$INFRA_DIR/caddy/.env"
 check "caddy/.env exists"             test -f "$ENV_FILE"
-check "caddy/.env is mode 600"        bash -c "[ \"\$(stat -c %a $ENV_FILE)\" = 600 ]"
-check "no .env tracked by git"        bash -c 'cd /srv/infra && [ -z "$(git ls-files | grep -E "(^|/)\.env$")" ]'
+check "caddy/.env is mode 600" bash -c \
+  "m=\"\$(stat -c %a '$ENV_FILE')\" || exit 1; [ \"\$m\" = 600 ]"
+# git must succeed: if the directory is not a repo, or git is missing or
+# refuses (for example "dubious ownership"), this is a FAIL, not an empty list.
+check "no .env tracked by git" bash -c \
+  "files=\"\$(git -C '$INFRA_DIR' ls-files)\" || exit 1; ! grep -qE '(^|/)\.env$' <<<\"\$files\""
 
 echo "== Open ports (public listeners should be 22, 80, 443 only)"
-UNEXPECTED="$(ss -Hltnu | awk '{print $5}' \
-  | grep -Ev '^(127\.|\[::1\]|\[::ffff:127\.)' \
-  | grep -Ev ':(22|80|443)$' \
-  | grep -Ev ':(68|546)$' \
-  || true)"
-# 127.x and ::1 are local-only (for example the DNS resolver on 127.0.0.53).
-# 68 and 546 are the DHCP client the server uses to get its own address.
-if [ -z "$UNEXPECTED" ]; then pass "no unexpected listening ports"; else fail "unexpected listening ports: $(echo "$UNEXPECTED" | tr '\n' ' ')"; fi
+if LISTENERS="$(ss -Hltnu 2>/dev/null)" && [ -n "$LISTENERS" ]; then
+  UNEXPECTED="$(awk '{print $5}' <<<"$LISTENERS" \
+    | grep -Ev '^(127\.|\[::1\]|\[::ffff:127\.)' \
+    | grep -Ev ':(22|80|443)$' \
+    | grep -Ev ':(68|546)$' \
+    || true)"
+  # 127.x and ::1 are local-only (for example the DNS resolver on 127.0.0.53).
+  # 68 and 546 are the DHCP client the server uses to get its own address.
+  if [ -z "$UNEXPECTED" ]; then pass "no unexpected listening ports"; else fail "unexpected listening ports: $(echo "$UNEXPECTED" | tr '\n' ' ')"; fi
+  # v1 is IPv4-only in public (docs/decisions/0004, amendment). Web ports
+  # must not listen on IPv6, or IPv6 visitors reach Caddy through Docker's
+  # proxy and all share one client IP. SSH on IPv6 is fine.
+  WEB6="$(awk '{print $5}' <<<"$LISTENERS" | grep -E '^(\[::\]|\*):(80|443)$' || true)"
+  if [ -z "$WEB6" ]; then pass "web ports not listening on IPv6"; else fail "web ports listening on IPv6: $(echo "$WEB6" | tr '\n' ' ')"; fi
+else
+  fail "could not list listening ports (ss failed or printed nothing)"
+fi
+
+echo "== DNS"
+# No AAAA record until IPv6 client identification has been verified
+# (docs/decisions/0004, amendment).
+if command -v dig >/dev/null 2>&1; then
+  check "an A record exists for $DOMAIN" bash -c \
+    "a=\"\$(dig +short A '$DOMAIN')\" || exit 1; [ -n \"\$a\" ]"
+  check "no AAAA record for $DOMAIN or www.$DOMAIN (IPv4-only v1)" bash -c \
+    "a=\"\$(dig +short AAAA '$DOMAIN')\" || exit 1; w=\"\$(dig +short AAAA 'www.$DOMAIN')\" || exit 1; [ -z \"\$a\$w\" ]"
+else
+  fail "dig not installed (sudo apt install -y bind9-dnsutils)"
+fi
 
 echo "== HTTPS"
 check "https://$DOMAIN answers 200"           bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' https://$DOMAIN)\" = 200 ]"

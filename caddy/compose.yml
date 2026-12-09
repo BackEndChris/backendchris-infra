@@ -14,10 +14,14 @@ services:
     # update this tag deliberately.
     image: ${CADDY_IMAGE:-caddy:2.10.2-alpine}
     restart: unless-stopped
+    # Published on IPv4 only (0.0.0.0). v1 is IPv4-only in public: with an
+    # IPv4-only 'web' network, Docker would hand IPv6 visitors to Caddy from
+    # the network gateway address, hiding their real IP from the apps' rate
+    # limits. See docs/decisions/0004 (amendment).
     ports:
-      - "80:80"         # HTTP: only used to redirect to HTTPS and for certificate checks
-      - "443:443"       # HTTPS
-      - "443:443/udp"   # HTTP/3
+      - "0.0.0.0:80:80"         # HTTP: only used to redirect to HTTPS and for certificate checks
+      - "0.0.0.0:443:443"       # HTTPS
+      - "0.0.0.0:443:443/udp"   # HTTP/3
     env_file: .env      # DOMAIN and ACME_EMAIL, read by the Caddyfile
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
@@ -49,6 +53,10 @@ networks:
     ipam:
       config:
         - subnet: 172.30.0.0/24
+          # Containers without a fixed address get one from .128-.254 only.
+          # .1-.127 are reserved for fixed addresses (Caddy is .2), so no app
+          # container can take Caddy's address, whatever order things start in.
+          ip_range: 172.30.0.128/25
 
 volumes:
   caddy_data:
