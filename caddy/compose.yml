@@ -1,0 +1,57 @@
+# Caddy: the only container that is reachable from the internet.
+# It terminates HTTPS and forwards each hostname to the right app container.
+#
+# This file also creates the shared 'web' network. Every app stack joins it
+# with `networks: web: external: true`, which is how Caddy reaches the apps
+# and how the portfolio reaches the project APIs, without publishing their ports.
+
+name: caddy
+
+services:
+  caddy:
+    # Pinned to an exact version so a restart never silently upgrades Caddy.
+    # Check https://github.com/caddyserver/caddy/releases at setup time and
+    # update this tag deliberately.
+    image: ${CADDY_IMAGE:-caddy:2.10.2-alpine}
+    restart: unless-stopped
+    ports:
+      - "80:80"         # HTTP: only used to redirect to HTTPS and for certificate checks
+      - "443:443"       # HTTPS
+      - "443:443/udp"   # HTTP/3
+    env_file: .env      # DOMAIN and ACME_EMAIL, read by the Caddyfile
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./site:/srv/site:ro
+      # Certificates and keys live here. If this volume is lost, Caddy has to
+      # request new certificates, and Let's Encrypt rate-limits repeated requests.
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      web:
+        # Fixed address, so the apps can trust forwarded client IPs from
+        # exactly this address and nothing else (see docs/decisions/0004).
+        ipv4_address: 172.30.0.2
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.50"
+
+networks:
+  web:
+    name: web
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  caddy_data:
+    name: caddy_data
+  caddy_config:
+    name: caddy_config

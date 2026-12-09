@@ -1,0 +1,48 @@
+# Caddy configuration for backendchris.dev
+#
+# {$DOMAIN} and {$ACME_EMAIL} come from caddy/.env on the server.
+# Caddy gets and renews a Let's Encrypt certificate for every hostname
+# below automatically, and redirects HTTP to HTTPS on its own.
+
+{
+	# Let's Encrypt sends expiry warnings here if renewal ever fails.
+	email {$ACME_EMAIL}
+}
+
+# Shared response headers for every site.
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		-Server
+	}
+}
+
+# Main site.
+# Phase 0: a static placeholder page.
+# Phase 1: replace `root` + `file_server` with `reverse_proxy portfolio-app:8000`.
+{$DOMAIN} {
+	import security_headers
+	encode zstd gzip
+	root * /srv/site
+	file_server
+}
+
+# www goes to the main domain, so there is only one address to share.
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}
+
+# Phase 4: project APIs and their docs (uncomment when the containers exist).
+#
+# pokemon.{$DOMAIN} {
+# 	import security_headers
+# 	reverse_proxy pokemon-api:8000
+# }
+#
+# routewise.{$DOMAIN} {
+# 	import security_headers
+# 	reverse_proxy routewise-api:8000
+# }
