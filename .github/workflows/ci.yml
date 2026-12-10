@@ -19,6 +19,8 @@ jobs:
           find . -name '*.sh' -not -path './.git/*' -print0 | xargs -0 -n1 bash -n
       - name: verify.sh tests (stubbed, no server needed)
         run: bash server/tests/test_verify.sh
+      - name: install-docker.sh failure handling (stubbed)
+        run: bash server/tests/test_install_docker.sh
 
   caddy:
     name: Caddy config and runtime

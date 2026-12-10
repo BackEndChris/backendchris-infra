@@ -18,7 +18,7 @@ Caddy has to reach each app, and the portfolio has to call the project APIs, wit
 
 ## Consequences
 - Every app's Compose file must declare `networks: web: external: true`, and the `caddy` stack must be started first so the network exists.
-- The subnet must not clash with other Docker networks on the server; `172.30.0.0/24` is inside Docker's built-in default pools (corrected 2026-12-10; this record first said outside). Keeping Docker's automatic networks away from it through `default-address-pools` is proposed in `docs/phase-0.md`, 0.5.
+- The subnet must not clash with other Docker networks on the server; `172.30.0.0/24` is inside Docker's built-in default pools (corrected 2026-12-10; this record first said outside). Keeping Docker's automatic networks away from it through `default-address-pools` is decided in `docs/decisions/0006`.
 - Any future fixed address on `web` must be below `.128`.
 
 ---

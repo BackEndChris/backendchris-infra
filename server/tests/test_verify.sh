@@ -12,6 +12,7 @@
 # The local run for milestone 0.1 used postgres:18 (Debian 13), already on the machine.
 
 set -u
+umask 022
 HERE="$(cd "$(dirname "$0")" && pwd)"
 VERIFY="$HERE/../verify.sh"
 WORK="$(mktemp -d)"
@@ -20,7 +21,9 @@ STUBS="$WORK/stubs"; mkdir -p "$STUBS"
 
 stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$STUBS/$1"; chmod +x "$STUBS/$1"; }
 
-stub id          'echo 0'
+stub id          'case "$1" in -u) echo 0;; -nG) [ "${T_GROUPS-}" = FAIL ] && exit 1; echo "$T_GROUPS";; esac'
+stub getent      '[ "${T_GETENT-}" = FAIL ] && exit 2; echo "$T_GETENT"'
+stub df          '[ "${T_DF-}" = FAIL ] && exit 1; printf "Avail\n%s\n" "$T_DF"'
 stub sshd        '[ "${T_SSHD-}" = FAIL ] && exit 255; printf "%s\n" "$T_SSHD"'
 stub systemctl   'case " ${T_SYSTEMCTL_FAIL-} " in *" $1:$2 "*) exit 1;; esac; echo ok'
 stub apt-config  '[ "${T_APT-}" = FAIL ] && exit 1; printf "%s\n" "$T_APT"'
@@ -68,11 +71,20 @@ good_env() {
   export T_DIG='' T_A=203.0.113.7 T_AAAA='' T_AAAA_WWW=''
   INFRA="$WORK/infra"; rm -rf "$INFRA"; mkdir -p "$INFRA/caddy"
   echo 'DOMAIN=example.test' > "$INFRA/caddy/.env"; chmod 600 "$INFRA/caddy/.env"
-  echo '{"log-opts":{"max-size":"10m"}}' > "$WORK/daemon.json"
+  export T_GROUPS='deploy sudo users' T_GETENT='docker:x:988:' T_DF=30000000
+  mkdir -p "$INFRA/server"; cp -r "$HERE/../docker" "$INFRA/server/docker"
+  ETC="$WORK/etc"; rm -rf "$ETC"
+  mkdir -p "$ETC/docker" "$ETC/systemd/journald.conf.d" "$ETC/systemd/system" "$ETC/rsyslog.d" "$ETC/sudoers.d"
+  cp "$HERE/../docker/daemon.json" "$ETC/docker/daemon.json"
+  cp "$HERE/../docker/journald-retention.conf" "$ETC/systemd/journald.conf.d/50-retention.conf"
+  cp "$HERE/../docker/journal-vacuum.service" "$HERE/../docker/journal-vacuum.timer" "$ETC/systemd/system/"
+  cp "$HERE/../docker/rsyslog-containers.conf" "$ETC/rsyslog.d/20-containers.conf"
+  cp "$HERE/../docker/sudoers-set-home" "$ETC/sudoers.d/50-set-home"
+  chmod -R go-w "$INFRA"
 }
 
 PASSED=0; FAILED=0
-run_verify() { INFRA_DIR="$INFRA" DAEMON_JSON="$WORK/daemon.json" PATH="$STUBS:$PATH" bash "$VERIFY" "$T_DOMAIN" 2>&1; }
+run_verify() { INFRA_DIR="$INFRA" ETC_DIR="$ETC" TRUST_UID="$(command id -u)" PATH="$STUBS:$PATH" bash "$VERIFY" "$T_DOMAIN" 2>&1; }
 # case "<name>" "<expected FAIL line, or empty for none>" <expected exit code>
 case_() {
   local name="$1" expect="$2" code="$3" out rc
@@ -109,6 +121,23 @@ good_env; T_AAAA_WWW=2001:db8::1;             case_ "AAAA record on www"        
 good_env; T_A='';                             case_ "no A record"                              "an A record exists" 1
 good_env; T_DIG=FAIL;                         case_ "dig fails"                                "no AAAA record for" 2
 good_env; T_HTTP_CODE=502;                    case_ "site answers 502"                         "https://example.test answers 200" 1
+
+good_env; echo '{}' > "$ETC/docker/daemon.json";   case_ "daemon.json differs"        "Docker daemon.json matches the repo" 1
+good_env; rm "$ETC/systemd/journald.conf.d/50-retention.conf"
+                                              case_ "journal retention file missing"           "journal retention matches the repo" 1
+good_env; rm "$ETC/rsyslog.d/20-containers.conf"
+                                              case_ "container log filter missing"             "container log filter matches the repo" 1
+good_env; echo x >> "$ETC/sudoers.d/50-set-home"; case_ "sudo setting changed"               "sudo HOME setting matches the repo" 1
+good_env; T_SYSTEMCTL_FAIL='is-active:journal-vacuum.timer'
+                                              case_ "cleanup timer inactive"                   "journal cleanup timer active" 1
+good_env; T_GROUPS='deploy sudo docker';      case_ "deploy in the docker group"               "deploy is not in the docker group" 1
+good_env; T_GROUPS=FAIL;                      case_ "id fails"                                 "deploy is not in the docker group" 1
+good_env; T_GETENT='docker:x:988:someone';    case_ "docker group has a member"                "docker group has no members" 1
+good_env; T_GETENT=FAIL;                      case_ "getent fails"                             "docker group has no members" 1
+good_env; chmod g+w "$INFRA/server/docker/daemon.json"
+                                              case_ "repo file writable by group"              "$INFRA and its parent are root-owned" 1
+good_env; T_DF=1000000;                       case_ "disk nearly full"                         "at least 8 GB free on /" 1
+good_env; T_DF=FAIL;                          case_ "df fails"                                 "at least 8 GB free on /" 1
 
 if ! command -v dig >/dev/null 2>&1; then
   rm -f "$STUBS/dig"

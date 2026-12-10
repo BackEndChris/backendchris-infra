@@ -7,13 +7,17 @@
 # nothing it can judge, the check prints FAIL, never PASS.
 #
 # Paths can be overridden for testing (server/tests/test_verify.sh):
-#   INFRA_DIR (default /srv/infra), DAEMON_JSON (default /etc/docker/daemon.json)
+#   INFRA_DIR (default /srv/infra), ETC_DIR (default /etc),
+#   TRUST_UID (default 0, the required owner of INFRA_DIR)
 
 set -u
 
 DOMAIN="${1:-}"
 INFRA_DIR="${INFRA_DIR:-/srv/infra}"
-DAEMON_JSON="${DAEMON_JSON:-/etc/docker/daemon.json}"
+ETC_DIR="${ETC_DIR:-/etc}"
+TRUST_UID="${TRUST_UID:-0}"
+ADMIN_USER=deploy
+MIN_FREE_KB=$((8 * 1024 * 1024))
 CADDY_CONTAINER=caddy-caddy-1
 CADDY_IP=172.30.0.2
 FAILS=0
@@ -55,13 +59,36 @@ check "timezone is UTC" bash -c \
 
 echo "== Docker"
 check "docker running"                systemctl is-active docker
-check "log rotation configured"       grep -q '"max-size"' "$DAEMON_JSON"
+# Each installed file must be exactly the one in the repo (docs/decisions/0006).
+installed_as() { check "$1 matches the repo" cmp -s "$INFRA_DIR/server/docker/$2" "$ETC_DIR/$3"; }
+installed_as "Docker daemon.json"     daemon.json             docker/daemon.json
+installed_as "journal retention"      journald-retention.conf systemd/journald.conf.d/50-retention.conf
+installed_as "journal cleanup service" journal-vacuum.service systemd/system/journal-vacuum.service
+installed_as "journal cleanup timer"  journal-vacuum.timer    systemd/system/journal-vacuum.timer
+installed_as "container log filter"   rsyslog-containers.conf rsyslog.d/20-containers.conf
+installed_as "sudo HOME setting"      sudoers-set-home        sudoers.d/50-set-home
+check "journal cleanup timer enabled" systemctl is-enabled journal-vacuum.timer
+check "journal cleanup timer active"  systemctl is-active journal-vacuum.timer
 check "shared 'web' network exists"   docker network inspect web
 check "caddy_data volume exists"      docker volume inspect caddy_data
 check "caddy container healthy" bash -c \
   "s=\"\$(docker inspect -f '{{.State.Health.Status}}' $CADDY_CONTAINER)\" || exit 1; [ \"\$s\" = healthy ]"
 check "caddy has the trusted address $CADDY_IP" bash -c \
   "a=\"\$(docker inspect -f '{{(index .NetworkSettings.Networks \"web\").IPAddress}}' $CADDY_CONTAINER)\" || exit 1; [ \"\$a\" = $CADDY_IP ]"
+
+echo "== Privileges"
+check "$ADMIN_USER is not in the docker group" bash -c \
+  "g=\"\$(id -nG $ADMIN_USER)\" || exit 1; [ -n \"\$g\" ] && ! grep -qw docker <<<\"\$g\""
+check "docker group has no members" bash -c \
+  'e="$(getent group docker)" || exit 1; [ -n "$e" ] && [ -z "${e##*:}" ]'
+# A file that someone other than root can change must never be run with sudo.
+check "$INFRA_DIR and its parent are root-owned and not writable by others" bash -c \
+  "bad=\"\$(find '$INFRA_DIR' ! -type l \\( ! -uid $TRUST_UID -o -perm /022 \\) -print -quit)\" || exit 1; [ -z \"\$bad\" ] || exit 1
+   p=\"\$(stat -c '%u %a' '$INFRA_DIR/..')\" || exit 1; [ \"\${p%% *}\" = $TRUST_UID ] && [ \$((8#\${p##* } & 8#022)) -eq 0 ]"
+
+echo "== Disk"
+check "at least 8 GB free on /" bash -c \
+  "k=\"\$(df --output=avail -k / | tail -n 1 | tr -d ' ')\" || exit 1; [ \"\$k\" -ge $MIN_FREE_KB ]"
 
 echo "== Secrets"
 ENV_FILE="$INFRA_DIR/caddy/.env"

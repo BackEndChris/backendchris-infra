@@ -8,7 +8,7 @@ Starts after Phase 0 closes. **No public launch** in this phase: the PRD gates i
 
 | # | Milestone | Who | Done when |
 | --- | --- | --- | --- |
-| 1.1 | `/srv/portfolio` clone and its `.env` (from `env-examples/portfolio.env.example`) | You, guided | Directory owned by `deploy`, `.env` mode 600 |
+| 1.1 | `/srv/portfolio` clone and its `.env` (from `env-examples/portfolio.env.example`) | You, guided | Directory owned by `root` (`docs/decisions/0006`), `.env` mode 600 |
 | 1.2 | The portfolio's server acceptance run | You, or Claude over SSH if approved | Deploy, upgrade, rollback, restore and reboot recovery pass; no published ports; memory within limits |
 | 1.3 | Temporary owner-only route, then remove it | Both | See below |
 | 1.4 | Backups, recovery and a restore from the off-server copy | Both | Restore works from a dump copied to your PC |

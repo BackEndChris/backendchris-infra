@@ -1,0 +1,7 @@
+# Enforces the 14-day limit even on a quiet server. Applies to the whole journal.
+[Unit]
+Description=Delete journal files older than 14 days
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/journalctl --rotate --vacuum-time=14d

@@ -128,41 +128,25 @@ Everything else inbound is blocked. Outbound stays open.
 
 **Why not ufw on the server?** Docker writes its own firewall rules when a container publishes a port, and those rules skip ufw entirely. A database port published by mistake would be open to the internet even with ufw "blocking" it. The Hetzner firewall sits in front of the server, so Docker can't get around it. See `docs/decisions/0005-cloud-firewall.md`.
 
-## 7. Install Docker
-
-> **On hold (2026-12-10):** adding `deploy` to the `docker` group is not approved. Do not follow steps 7 and 8 until milestone 0.5 is approved (`docs/phase-0.md`).
-
-Follow Docker's official instructions for Ubuntu (the apt repository method, not the snap package):
-https://docs.docker.com/engine/install/ubuntu/
-
-Then:
+## 7. Get this repo onto the server, owned by root
 
 ```bash
-sudo usermod -aG docker deploy     # log out and back in afterwards
-docker run --rm hello-world
+sudo mkdir -p /srv && sudo chown root:root /srv && sudo chmod 755 /srv
+sudo -H git clone https://github.com/BackEndChris/backendchris-infra.git /srv/infra
+sudo -H git -C /srv/infra checkout --detach <reviewed commit>
 ```
 
-**Why:** every app runs in a container, so the server itself only needs Docker.
+**Why:** files run with `sudo` must not be changeable by `deploy` (`docs/decisions/0006`). Pinning the commit means you run exactly what you reviewed. Later updates: `sudo -H git -C /srv/infra fetch`, then check out the new reviewed commit.
 
-**Note:** members of the `docker` group can control Docker, which is effectively root access. That's acceptable on a server with one administrator, and it's documented here so it's a known choice.
-
-## 8. Get this repo onto the server
+## 8. Install Docker
 
 ```bash
-sudo mkdir -p /srv && sudo chown deploy:deploy /srv
-git clone https://github.com/BackEndChris/backendchris-infra.git /srv/infra
+sudo -H bash /srv/infra/server/install-docker.sh
 ```
 
-If the repo is private, add a read-only **deploy key** (an SSH key that can only read this one repo) in the repo's GitHub settings, and clone with the SSH URL instead.
+It installs Docker from Docker's apt repository and applies the settings in `server/docker/`: logs to the journal with 14-day retention, network ranges, a build cache target and `sudo`'s HOME rule. It checks first, verifies afterwards and writes `/var/log/backendchris-install-docker.log`.
 
-Then apply the Docker settings from the repo:
-
-```bash
-sudo cp /srv/infra/server/docker-daemon.json /etc/docker/daemon.json
-sudo systemctl restart docker
-```
-
-**Why:** `daemon.json` caps log file sizes. Without it, container logs grow until the disk is full, which is one of the most common ways a small server dies. `live-restore` keeps containers running while Docker itself restarts for an update.
+**Do not** add `deploy` or anyone else to the `docker` group: that is root without a password. Use `sudo docker ...`.
 
 ## 9. DNS records (at your domain registrar)
 
@@ -185,11 +169,11 @@ The `pokemon` and `routewise` A records are added in Phase 4. Raise the TTL to 3
 
 ```bash
 cd /srv/infra/caddy
-cp .env.example .env && chmod 600 .env
-nano .env                         # set DOMAIN and ACME_EMAIL
-docker compose run --rm caddy caddy validate --config /etc/caddy/Caddyfile
-docker compose up -d
-docker compose logs -f caddy      # watch for "certificate obtained successfully"
+sudo cp .env.example .env && sudo chmod 600 .env
+sudo nano .env                         # set DOMAIN and ACME_EMAIL
+sudo -H docker compose run --rm caddy caddy validate --config /etc/caddy/Caddyfile
+sudo -H docker compose up -d
+sudo -H docker compose logs -f caddy      # watch for "certificate obtained successfully"
 ```
 
 **Check:** `https://backendchris.dev` shows the placeholder page with a valid lock icon.
@@ -197,8 +181,8 @@ docker compose logs -f caddy      # watch for "certificate obtained successfully
 **Changing the Caddyfile later:** once Caddy is running, `docker compose run` can't be used to validate, because the temporary container asks for Caddy's fixed address and fails with "Address already in use". Validate and reload inside the running container instead, which also avoids downtime:
 
 ```bash
-docker compose exec caddy caddy validate --config /etc/caddy/Caddyfile
-docker compose exec -w /etc/caddy caddy caddy reload --config /etc/caddy/Caddyfile
+sudo -H docker compose exec caddy caddy validate --config /etc/caddy/Caddyfile
+sudo -H docker compose exec -w /etc/caddy caddy caddy reload --config /etc/caddy/Caddyfile
 ```
 
 ## 11. Verify everything

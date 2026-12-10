@@ -1,0 +1,4 @@
+# Installed as /etc/sudoers.d/50-set-home. Commands run with sudo must read
+# root's settings, never the calling user's: Docker, for one, loads plugins
+# from $HOME/.docker, which the calling user can write.
+Defaults always_set_home

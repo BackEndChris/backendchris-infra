@@ -16,7 +16,7 @@ This is the PRD's roadmap phase 1 ("Server"); see the numbering table in `README
 | 0.2 | Buy the domain | Paid, **needs approval** | You | Registered (Cloudflare); Cloudflare security checks pending; DNS not configured |
 | 0.3 | Create the server and cloud firewall | Paid, **needs approval** | You | **Done** (closed 2026-12-10) |
 | 0.4 | Harden the server (SSH, updates, admin user) | Free | You, guided | **Done** (closed 2026-12-10) |
-| 0.5 | Install Docker, apply daemon settings, clone this repo | Free | You, guided | Waiting on 0.3 |
+| 0.5 | Clone this repo as root, install Docker, apply settings | Free | You, guided | Plan approved; script ready for review |
 | 0.6 | DNS records and Caddy serving the placeholder over HTTPS | Free | You, guided | Waiting on 0.3 |
 | 0.7 | Uptime monitoring with email alerts | Free account, **needs approval** | You | Waiting on 0.6 |
 | 0.8 | Run `verify.sh`, outside checks, and close the phase | Free | Both | Waiting on 0.3 to 0.7 |
@@ -164,7 +164,7 @@ Each step is a separate go-ahead; keep one working session open while changing a
 - [x] `ssh deploy@SERVER_IP` works and `sudo` works. _(2026-12-10, reported by you)_
 - [x] `unattended-upgrades` is enabled. _(2026-12-10, reported by you)_
 
-**0.5 revised proposal (2026-12-10, awaiting approval; nothing installed)**
+**0.5 plan (approved 2026-12-10; install script prepared, nothing installed)**
 
 Your decisions so far: `deploy` is **not** added to the `docker` group (not approved); provisionally approved are 14-day container and journal retention, a 500 MB journal limit, no longer-retained copy of container logs, unchanged SSH security logs, and manual Docker updates.
 
@@ -216,11 +216,26 @@ About 7 GB, leaving about 26 GB. Memory: 0.4 GB used now; Docker itself perhaps 
 
 Retention: no automatic image pruning, because `deploy.sh` needs the running and previous images (on the server they are the only copies). Old images are removed by hand. `verify.sh` fails below 8 GB free.
 
-*Install (after approval):* one reviewed script you run with `sudo` installs Docker from its apt repository, writes `daemon.json`, the journald, rsyslog and timer settings, and clones this repo to a root-owned `/srv/infra`. Updates `server/SETUP.md` steps 7 and 8, `server/verify.sh` and its tests.
+*Install (after approval):* you clone this repo as `root` to `/srv/infra` at the reviewed commit, then run one script with `sudo` that installs Docker from its apt repository and writes `daemon.json`, the journald, rsyslog, timer and `sudo` settings. Updates `server/SETUP.md` steps 7 and 8, `server/verify.sh` and its tests.
+
+*Prepared 2026-12-10:* `server/install-docker.sh`, `server/docker/`, new `verify.sh` checks, `docs/decisions/0006`, `docs/portfolio-handoff.md`.
+
+*Verified locally:* `test_verify.sh` 33 pass; `test_install_docker.sh` 28 pass (stubbed: checks, rejected configs, wrong signing key, leaked log line). **Not verified:** any real installation, journald, rsyslog, apt repository, the daemon accepting `daemon.json`.
+
+*Review findings fixed:* log search and group lookup could pass on error; bridge subnet may be printed two ways; UDP ports could cause a false failure; required tools were not checked.
+
+*Remaining risks:* a failure after the first change leaves a partial setup (nothing rolls back; rerunning is safe); the journald "max 500.0M" and log-routing checks rest on message formats not yet seen on this server; Docker packages are the latest stable, not pinned; see 0006 on password capture.
+
+*Verification plan:* (1) the script's own checks; (2) over SSH without `sudo`: report, config files and ownership, `deploy` groups, timer, listeners, routes, SSH refusals; (3) outside port probe of IPv4 and IPv6; (4) reboot, then repeat 2 and 3; (5) **pending:** oldest journal entry after 15 days. `verify.sh` as a whole passes only after Caddy and DNS (0.6).
+
+*To undo:* `apt-get purge` the five Docker packages, remove the files listed in `targets()`, `/etc/apt/sources.list.d/docker.list` and its key, restart journald and rsyslog.
 
 **0.5 Docker**
-- [ ] `docker run --rm hello-world` works as `deploy`.
-- [ ] `/etc/docker/daemon.json` sets log rotation.
+- [ ] `install-docker.sh` finishes with every check `ok` (Docker works with `sudo`; log routing, journal limits, timer, network ranges, SSH and listeners unchanged).
+- [ ] `deploy` is not in the `docker` group; `/srv/infra` is root-owned.
+- [ ] Resource use recorded.
+- [ ] Checks repeated after a reboot.
+- [ ] Pending after close: the oldest journal entry is at most about 15 days old.
 
 **0.6 DNS and Caddy**
 - [ ] `https://backendchris.dev` shows the placeholder with a valid certificate.
