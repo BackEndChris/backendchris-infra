@@ -14,8 +14,8 @@ This is the PRD's roadmap phase 1 ("Server"); see the numbering table in `README
 | --- | --- | --- | --- | --- |
 | 0.1 | Infra repo scaffold, docs and decision records | Free | Claude | **Done** (closed 2026-12-09) |
 | 0.2 | Buy the domain | Paid, **needs approval** | You | Registered (Cloudflare); Cloudflare security checks pending; DNS not configured |
-| 0.3 | Create the server and cloud firewall | Paid, **needs approval** | You | Server purchased; configuration being verified |
-| 0.4 | Harden the server (SSH, updates, admin user) | Free | You, guided | Waiting on 0.3 |
+| 0.3 | Create the server and cloud firewall | Paid, **needs approval** | You | Server verified; **open:** firewall also allows IPv6 |
+| 0.4 | Harden the server (SSH, updates, admin user) | Free | You, guided | Plan proposed, awaiting approval |
 | 0.5 | Install Docker, apply daemon settings, clone this repo | Free | You, guided | Waiting on 0.3 |
 | 0.6 | DNS records and Caddy serving the placeholder over HTTPS | Free | You, guided | Waiting on 0.3 |
 | 0.7 | Uptime monitoring with email alerts | Free account, **needs approval** | You | Waiting on 0.6 |
@@ -45,6 +45,8 @@ Purchases and account sign-ups are done by you, after you approve them. Claude n
 ## Update (2026-12-10)
 
 The CX23 became available and you bought `backendchris-prod-01` (reported by you; not yet verified). The "Milestone 0.3, blocked" text above is history. You approved the continuation plan: Phase 0 order unchanged, then `docs/phase-1.md`; manual SSH for first verification and hardening; journald retention in principle (policy to be presented first); automatic reboots deferred until monitoring and recovery exist; resource figures provisional until measured. Every live-server change keeps its own approval.
+
+- **2026-12-10, firewall allows IPv6:** the rules were recorded as IPv4 only, but the console shows IPv4 and IPv6 sources and port 22 answers over IPv6. `docs/decisions/0004` also says the firewall rules were unchanged and SSH uses IPv6, which conflicts with `SETUP.md` step 6. To be settled by step 1 of the 0.4 plan.
 
 ## Roadmap amendment (2026-12-09)
 
@@ -107,8 +109,41 @@ Run on Windows 10 with Docker Desktop 29.10.1 (Compose v5.8.1) and Git 2.55. Ima
 
 **0.3 Server**
 - [x] A dedicated SSH key exists (`id_ed25519_backendchris`, passphrase set; the private key never leaves your computer). The public key is uploaded to Hetzner as `backendchris-vps`. Reported by you; not checked from here.
-- [x] The `backendchris-web` cloud firewall exists with five inbound rules (TCP 22, 80, 443, UDP 443, ICMP), IPv4 sources only. Reported by you; not checked from here.
-- [ ] The server `backendchris-prod-01` runs Ubuntu 24.04 LTS, was created with that key, and has the firewall attached.
+- [ ] The `backendchris-web` cloud firewall has five inbound rules (TCP 22, 80, 443, UDP 443, ICMP), IPv4 sources only. **Not met:** the rules also allow IPv6 (console, and probed from outside on 2026-12-10). The earlier tick, based on the report of IPv4 only, was wrong.
+- [x] The server `backendchris-prod-01` runs Ubuntu 24.04 LTS, was created with that key, and has the firewall attached (verification below).
+
+### Milestone 0.3 verification (2026-12-10)
+
+| Item | Actual | How it was checked |
+| --- | --- | --- |
+| Plan, size | CX23, 2 vCPU, 3.7 GiB RAM, 38 GB root filesystem (35 GB free, 5% used) | Server output and console |
+| Location | `nbg1-dc3` (Nuremberg) | Server metadata |
+| OS | Ubuntu 24.04.5 LTS, kernel 6.8.0-155-generic, x86_64, hostname `backendchris-prod-01` | Server output |
+| Addresses | One public IPv4, one public IPv6 (active) | Server output |
+| SSH key | Exactly one `authorized_keys` entry, ED25519, fingerprint matches the local public key | Server output |
+| Listening | SSH on 22 (IPv4 and IPv6); DNS resolver on loopback; DHCP client. Nothing else | Server output |
+| SSH policy | `permitrootlogin without-password`, `pubkeyauthentication yes`, **`passwordauthentication yes`**, `kbdinteractiveauthentication no`; `sshd_config.d` listing printed nothing | Server output |
+| Users with a shell | `root` only | Server output |
+| Swap | None | Server output |
+| Time zone, updates | UTC; `unattended-upgrades` service enabled; about 20 packages upgradable; no reboot-required file | Server output |
+| Docker | Not installed | Server output |
+| Firewall | Attached; five inbound rules, **all IPv4 and IPv6**; no outbound rules (all outbound allowed) | Console (reported by you) |
+| Firewall from outside, IPv4 and IPv6 | 22 open; 80 and 443 refused (let through, nothing listening); 5432 no answer; ping answers on IPv4 | Probed from your PC |
+| Backups, volumes | Disabled; none | Console (reported by you) |
+
+**Not checked:** the SSH host key (accepted on first use, not compared independently); which pending updates are security fixes; whether daily upgrades are switched on in APT; the root password's status; UDP 443 (nothing listens yet).
+
+**0.4 Hardening plan (proposed, not approved)**
+
+Each step is a separate go-ahead; keep one working session open while changing access.
+
+1. **Firewall (closes 0.3):** in the console, remove the IPv6 source from TCP 22, 80, 443 and UDP 443. Keep ICMP for both, so IPv6 path-MTU and error messages for outbound connections are not at risk. The server keeps its IPv6 address for outbound use. Amend ADR 0004 ("SSH" over IPv6 is then blocked) and `SETUP.md` step 6.
+2. **Updates:** `apt update`, review the list, `apt upgrade`, reboot, reconnect. This one manual reboot is not the deferred automatic reboot.
+3. **Admin user:** create `deploy` with a password (for `sudo` and the Hetzner console), add to `sudo`, copy the authorized key. Prove login and `sudo` in a second session.
+4. **SSH policy:** `/etc/ssh/sshd_config.d/10-hardening.conf` from `server/sshd-hardening.conf` (no root login, no passwords, keys only); `sshd -t`, reload; test from new sessions. Undo: delete the file in the open session and reload.
+5. **Automatic updates:** `SETUP.md` step 5 (install `bind9-dnsutils`, confirm daily upgrades in APT). No automatic reboot.
+6. **Swap (recommended):** a 2 GB swap file, `vm.swappiness=10`, as a margin for image builds on the server. Memory use is not yet measured. Note that Docker lets a memory-limited container also use swap, up to its limit again, unless told otherwise.
+7. **Verify:** reboot once more and repeat the checks.
 
 **0.4 Hardening**
 - [ ] From your computer, `ssh root@SERVER_IP` is refused.
