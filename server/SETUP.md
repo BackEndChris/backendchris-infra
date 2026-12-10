@@ -129,7 +129,7 @@ docker run --rm hello-world
 
 ```bash
 sudo mkdir -p /srv && sudo chown deploy:deploy /srv
-git clone https://github.com/<your-user>/backendchris-infra.git /srv/infra
+git clone https://github.com/BackEndChris/backendchris-infra.git /srv/infra
 ```
 
 If the repo is private, add a read-only **deploy key** (an SSH key that can only read this one repo) in the repo's GitHub settings, and clone with the SSH URL instead.

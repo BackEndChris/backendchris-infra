@@ -22,7 +22,9 @@
 
 # Main site.
 # Phase 0: a static placeholder page.
-# Phase 1: replace `root` + `file_server` with `reverse_proxy portfolio-app:8000`.
+# At public launch: replace `root` + `file_server` with `reverse_proxy portfolio-app:8000`.
+# Not before the portfolio's admin panel works (PRD amendment, 2026-12-10). Deploying
+# the portfolio on the server does not publish it while this stays a placeholder.
 {$DOMAIN} {
 	import security_headers
 	encode zstd gzip

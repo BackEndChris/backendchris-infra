@@ -20,7 +20,11 @@
 1. Create a new server and attach the firewall, following `server/SETUP.md` steps 2 to 8.
 2. Point the DNS records at the new IP (`SETUP.md` step 9).
 3. Restore `caddy/.env` and start Caddy (`SETUP.md` step 10).
-4. Restore and start the portfolio. _(Phase 1)_
+4. Restore and start the portfolio _(Phase 1; commands are in the portfolio repo's `ROLLBACK.md`, not yet rehearsed on a real server)_:
+   1. Clone `backendchris-portfolio` to `/srv/portfolio` and restore its `.env`.
+   2. Build the image (until images are published): `scripts/build_image.sh <sha>`.
+   3. First deployment: `scripts/deploy.sh <sha> --init`.
+   4. Restore the off-server dump: `scripts/deploy.sh --restore <dump>`. Check free disk space first (see `docs/phase-1.md`).
 5. Restore and start the Pokemon API and RouteWise. _(Phase 4)_
 6. Run `server/verify.sh` and check every public page and demo.
 7. Write down what happened, how long recovery took, and what to improve.

@@ -14,7 +14,7 @@ This is the PRD's roadmap phase 1 ("Server"); see the numbering table in `README
 | --- | --- | --- | --- | --- |
 | 0.1 | Infra repo scaffold, docs and decision records | Free | Claude | **Done** (closed 2026-12-09) |
 | 0.2 | Buy the domain | Paid, **needs approval** | You | Registered (Cloudflare); Cloudflare security checks pending; DNS not configured |
-| 0.3 | Create the server and cloud firewall | Paid, **needs approval** | You | **Blocked:** SSH key and firewall done; no server purchased because the CX23 is unavailable |
+| 0.3 | Create the server and cloud firewall | Paid, **needs approval** | You | Server purchased; configuration being verified |
 | 0.4 | Harden the server (SSH, updates, admin user) | Free | You, guided | Waiting on 0.3 |
 | 0.5 | Install Docker, apply daemon settings, clone this repo | Free | You, guided | Waiting on 0.3 |
 | 0.6 | DNS records and Caddy serving the placeholder over HTTPS | Free | You, guided | Waiting on 0.3 |
@@ -41,6 +41,10 @@ Purchases and account sign-ups are done by you, after you approve them. Claude n
 1. Check Hetzner for the CX23 (Nuremberg, then Falkenstein). When it is available, get your approval and create the server with the existing key and firewall; follow `SETUP.md` step 2.
 2. Then 0.4 to 0.8 in order, recording each result against its acceptance criteria.
 3. Until then, repo work is limited to documentation and checks that need no server.
+
+## Update (2026-12-10)
+
+The CX23 became available and you bought `backendchris-prod-01` (reported by you; not yet verified). The "Milestone 0.3, blocked" text above is history. You approved the continuation plan: Phase 0 order unchanged, then `docs/phase-1.md`; manual SSH for first verification and hardening; journald retention in principle (policy to be presented first); automatic reboots deferred until monitoring and recovery exist; resource figures provisional until measured. Every live-server change keeps its own approval.
 
 ## Roadmap amendment (2026-12-09)
 
