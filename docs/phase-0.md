@@ -164,6 +164,27 @@ Each step is a separate go-ahead; keep one working session open while changing a
 - [x] `ssh deploy@SERVER_IP` works and `sudo` works. _(2026-12-10, reported by you)_
 - [x] `unattended-upgrades` is enabled. _(2026-12-10, reported by you)_
 
+**0.5 proposal (2026-12-10, not approved)**
+
+Decisions needed: (1) `deploy` in the `docker` group or not; (2) log retention.
+
+*Log destinations (read from the server over SSH, before Docker):*
+
+| Destination | Holds | Retention now | Proposed |
+| --- | --- | --- | --- |
+| Container output (Caddy, app, Postgres), journald driver | Visitor IPs, errors, possibly submitted data | None yet | 14 days |
+| journald (`/var/log/journal`, 12 MB) | All system messages | No time limit | `MaxRetentionSec=14day`, `MaxFileSec=1day` (so at most 15 days), `SystemMaxUse=500M` |
+| rsyslog `syslog`, `auth.log`, `kern.log` | Copies of journal messages; SSH attempts with IPs | Weekly, 4 kept | Unchanged; container output excluded, so no second copy of visitor data |
+| `btmp`, `wtmp`, `lastlog` | Logins and failed logins with IPs | Monthly, 1 kept | Unchanged |
+| apt, dpkg, cloud-init, unattended-upgrades | No visitor data | Up to 12 months | Unchanged |
+| Caddy access log | Not enabled | | Stays off |
+
+Journald currently forwards everything to rsyslog, so the container exclusion (tag containers `ctr-<name>`, drop that program name in rsyslog) must be added and tested, or syslog keeps visitor data for about 5 weeks. A full 500 MB cap removes entries before 14 days. Database dumps are not logs and need their own retention later.
+
+*Install steps:* a reviewed script you run with `sudo` (Docker's apt repository; Compose plugin 2.20 or newer; `daemon.json` with the journald driver, tag and `live-restore`; journald and rsyslog settings; `/srv` owned by `deploy`; group membership if approved). Claude then clones this repo to `/srv/infra` and verifies. `verify.sh` and its tests must replace the `max-size` check and add the retention settings. Docker packages are not covered by unattended upgrades.
+
+*Correction:* ADR 0004 says `172.30.0.0/24` is outside Docker's default ranges. It is inside them (`172.28.0.0/14`). The risk is low, since Caddy creates `web` before other networks exist, but the record needs correcting.
+
 **0.5 Docker**
 - [ ] `docker run --rm hello-world` works as `deploy`.
 - [ ] `/etc/docker/daemon.json` sets log rotation.
