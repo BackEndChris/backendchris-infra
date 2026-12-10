@@ -148,7 +148,8 @@ Each step is a separate go-ahead; keep one working session open while changing a
 **0.4 progress (2026-12-10)**
 - Step 1, firewall: done and probed from outside.
 - Step 2, updates: done. Reported by you, not checked from here: package metadata refreshed; all 22 standard LTS security updates installed; none removed or held back; manual reboot; SSH reconnect works; kernel 6.8.0-155-generic; nothing left to upgrade; no failed systemd units; no reboot-required file; Ubuntu 24.04.5 LTS.
-- Step 3, admin user `deploy`: in progress. Root SSH stays enabled until key login and `sudo` for `deploy` are verified in a separate session.
+- Step 3, admin user `deploy`: done. Reported by you, not checked from here: created with a strong password and added to `sudo`; only `authorized_keys` copied (not the whole `.ssh` folder); `.ssh` mode 700 and `authorized_keys` mode 600, owned by `deploy`; fingerprint matches; key login from a separate window; `sudo whoami` prints `root`.
+- Step 4, SSH policy: in progress.
 
 **0.4 Hardening**
 - [ ] From your computer, `ssh root@SERVER_IP` is refused.
