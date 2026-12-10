@@ -120,11 +120,17 @@ preflight() {
   [ "$(dpkg --print-architecture)" = amd64 ] || die "expected amd64"
   trusted_path "${BASH_SOURCE[0]}"
   trusted_tree "$(dirname "$SELF_DIR")"
-  local src dst mode p
+  local src dst mode p audit
   while read -r src dst mode; do
     [ -f "$CONF_DIR/$src" ] || die "missing $CONF_DIR/$src"
     [ ! -e "$dst" ] || cmp -s "$CONF_DIR/$src" "$dst" || die "$dst exists with other content; look at it first"
   done < <(targets)
+  # An interrupted install leaves dpkg half-done. Repair is left to a person.
+  audit="$(dpkg --audit)" || die "dpkg --audit failed"
+  [ -z "$audit" ] || die "dpkg has unfinished packages. Run: sudo dpkg --configure -a
+then: sudo apt-get install --reinstall <each package named by: sudo dpkg --audit>
+and run this script again. Details:
+$audit"
   for p in "${CONFLICTS[@]}"; do
     ! installed "$p" || die "package $p is installed; remove it first (not done automatically)"
   done

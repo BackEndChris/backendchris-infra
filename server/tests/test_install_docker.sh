@@ -19,7 +19,7 @@ REAL_INSTALL="$(command -v install)"
 stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$STUBS/$1"; chmod +x "$STUBS/$1"; }
 stub id        'case "$1" in -u) echo "${T_UID-0}";; -nG) echo "$T_GROUPS";; esac'
 stub getent    '[ -n "${T_GETENT-}" ] && { echo "$T_GETENT"; exit 0; }; exit "${T_GETENT_RC-2}"'
-stub dpkg      'echo amd64'
+stub dpkg      'case "$1" in --audit) [ "${T_AUDIT_RC-0}" = 0 ] || exit 1; printf "%s" "${T_AUDIT-}";; *) echo amd64;; esac'
 stub dpkg-query '[ "${!#}" = "${T_PKG-none}" ] && echo installed || exit 1'
 stub df        'printf "Avail\n%s\n" "$T_DF"'
 stub ip        'printf "%s\n" "$T_ROUTES"'
@@ -50,7 +50,7 @@ good_env() {
   : >"$CALLS"; rm -f "$JOURNAL"
   export T_UID=0 T_GROUPS='deploy sudo users' T_GETENT='' T_GETENT_RC=2 T_PKG=none T_DF=30000000
   export T_ROUTES=$'default via 172.31.1.1 dev eth0\n172.31.1.1 dev eth0 scope link\n185.12.64.1 via 172.31.1.1 dev eth0'
-  export T_SUDO_HOME=/root T_RSYSLOGD_RC=0 T_FPR=9DC858229FC7DD38854AE2D88D81803C0EBFCD88 T_LEAK=0
+  export T_SUDO_HOME=/root T_AUDIT='' T_AUDIT_RC=0 T_RSYSLOGD_RC=0 T_FPR=9DC858229FC7DD38854AE2D88D81803C0EBFCD88 T_LEAK=0
 }
 
 # in_script <command>: source the script from the test tree and run the command
@@ -84,6 +84,8 @@ good_env; chmod g+w "$R/repo/server/docker/daemon.json"
 good_env; case_ "file owned by someone else"          'TRUST_UID=12345; preflight' "is not owned by root" 1
 good_env; mkdir "$ETC/docker"; echo '{}' >"$ETC/docker/daemon.json"
                                       case_ "foreign daemon.json"     preflight "exists with other content" 1
+good_env; T_AUDIT=' containerd.io'; case_ "interrupted package install" preflight "dpkg --configure -a" 1
+good_env; T_AUDIT_RC=1;               case_ "dpkg audit fails"        preflight "dpkg --audit failed" 1
 good_env; T_PKG=docker.io;            case_ "conflicting package"     preflight "package docker.io is installed" 1
 good_env; T_GROUPS='deploy sudo docker'; case_ "deploy in docker group" preflight "is in the docker group" 1
 good_env; T_GETENT='docker:x:988:eve'; case_ "docker group has a member" preflight "has members: eve" 1
