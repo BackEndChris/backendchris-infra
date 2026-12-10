@@ -149,12 +149,13 @@ Each step is a separate go-ahead; keep one working session open while changing a
 - Step 1, firewall: done and probed from outside.
 - Step 2, updates: done. Reported by you, not checked from here: package metadata refreshed; all 22 standard LTS security updates installed; none removed or held back; manual reboot; SSH reconnect works; kernel 6.8.0-155-generic; nothing left to upgrade; no failed systemd units; no reboot-required file; Ubuntu 24.04.5 LTS.
 - Step 3, admin user `deploy`: done. Reported by you, not checked from here: created with a strong password and added to `sudo`; only `authorized_keys` copied (not the whole `.ssh` folder); `.ssh` mode 700 and `authorized_keys` mode 600, owned by `deploy`; fingerprint matches; key login from a separate window; `sudo whoami` prints `root`.
-- Step 4, SSH policy: in progress.
+- Step 4, SSH policy: done. Reported by you, not checked from here: `10-hardening.conf` written; `sshd -t` OK; effective settings `permitrootlogin no`, `passwordauthentication no`, `kbdinteractiveauthentication no`, `pubkeyauthentication yes`; service reloaded; fresh `deploy` key login and `sudo` work; `root` login and password-only login both refused with `Permission denied (publickey)`.
+- Step 5, automatic security updates: in progress (no automatic reboot).
 
 **0.4 Hardening**
-- [ ] From your computer, `ssh root@SERVER_IP` is refused.
-- [ ] `ssh -o PubkeyAuthentication=no deploy@SERVER_IP` is refused (no password logins).
-- [ ] `ssh deploy@SERVER_IP` works and `sudo` works.
+- [x] From your computer, `ssh root@SERVER_IP` is refused. _(2026-12-10, reported by you)_
+- [x] `ssh -o PubkeyAuthentication=no deploy@SERVER_IP` is refused (no password logins). _(2026-12-10, reported by you)_
+- [x] `ssh deploy@SERVER_IP` works and `sudo` works. _(2026-12-10, reported by you)_
 - [ ] `unattended-upgrades` is enabled.
 
 **0.5 Docker**
