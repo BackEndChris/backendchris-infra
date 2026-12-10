@@ -93,6 +93,24 @@ sudo timedatectl set-timezone UTC
 
 **Why:** security fixes for the operating system install themselves every day, so the server doesn't sit with known holes while you're busy job hunting. UTC keeps log timestamps unambiguous.
 
+## 5b. Swap file (2 GB)
+
+```bash
+swapon --show; ls /swapfile                # both must show nothing, or stop
+sudo fallocate -l 2G /swapfile
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+sudo cp /etc/fstab /etc/fstab.bak
+grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/99-swappiness.conf
+sudo sysctl -p /etc/sysctl.d/99-swappiness.conf
+sudo findmnt --verify
+sudo swapoff /swapfile && sudo swapon -a   # proves the fstab line works
+```
+
+**Why:** swap is disk space used when memory runs short, so a spike (for example an image build) slows things down instead of getting processes killed. `swappiness=10` makes the kernel prefer real memory. Containers with a memory limit can also use swap.
+
 ## 6. Firewall: Hetzner Cloud Firewall, not ufw
 
 In the Hetzner Console, create a firewall named `backendchris-web` with these **inbound** rules, and apply it to the server:

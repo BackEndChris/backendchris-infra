@@ -150,13 +150,14 @@ Each step is a separate go-ahead; keep one working session open while changing a
 - Step 2, updates: done. Reported by you, not checked from here: package metadata refreshed; all 22 standard LTS security updates installed; none removed or held back; manual reboot; SSH reconnect works; kernel 6.8.0-155-generic; nothing left to upgrade; no failed systemd units; no reboot-required file; Ubuntu 24.04.5 LTS.
 - Step 3, admin user `deploy`: done. Reported by you, not checked from here: created with a strong password and added to `sudo`; only `authorized_keys` copied (not the whole `.ssh` folder); `.ssh` mode 700 and `authorized_keys` mode 600, owned by `deploy`; fingerprint matches; key login from a separate window; `sudo whoami` prints `root`.
 - Step 4, SSH policy: done. Reported by you, not checked from here: `10-hardening.conf` written; `sshd -t` OK; effective settings `permitrootlogin no`, `passwordauthentication no`, `kbdinteractiveauthentication no`, `pubkeyauthentication yes`; service reloaded; fresh `deploy` key login and `sudo` work; `root` login and password-only login both refused with `Permission denied (publickey)`.
-- Step 5, automatic security updates: in progress (no automatic reboot).
+- Step 5, automatic security updates: done. Reported by you, not checked from here: `unattended-upgrades` and `bind9-dnsutils` installed; daily list updates and unattended upgrades on; security repositories in the allowed origins; automatic reboot not enabled; service enabled and active; both apt timers scheduled; dry run found nothing to upgrade or remove, no visible errors; UTC; no reboot-required file.
+- Step 6, 2 GB swap file: in progress.
 
 **0.4 Hardening**
 - [x] From your computer, `ssh root@SERVER_IP` is refused. _(2026-12-10, reported by you)_
 - [x] `ssh -o PubkeyAuthentication=no deploy@SERVER_IP` is refused (no password logins). _(2026-12-10, reported by you)_
 - [x] `ssh deploy@SERVER_IP` works and `sudo` works. _(2026-12-10, reported by you)_
-- [ ] `unattended-upgrades` is enabled.
+- [x] `unattended-upgrades` is enabled. _(2026-12-10, reported by you)_
 
 **0.5 Docker**
 - [ ] `docker run --rm hello-world` works as `deploy`.
@@ -190,7 +191,7 @@ Each step is a separate go-ahead; keep one working session open while changing a
 | Uptime monitoring | Mandatory | You need to know the site is down before a recruiter does |
 | Hetzner's paid daily backups (20% of server price) | Optional | Our own off-server backups arrive in Phase 1; this would be an extra layer |
 | fail2ban | Optional | With password logins off, it mostly reduces log noise |
-| Swap file | Optional | Useful only if memory gets tight; revisit when all apps run |
+| Swap file (2 GB) | Added in 0.4, approved 2026-12-10 | Margin for image builds on the server; memory use not yet measured |
 | Restricting SSH to your home IP | Optional | Home IPs often change, which can lock you out |
 
 ---
