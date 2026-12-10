@@ -16,7 +16,7 @@ This is the PRD's roadmap phase 1 ("Server"); see the numbering table in `README
 | 0.2 | Buy the domain | Paid, **needs approval** | You | Registered (Cloudflare); Cloudflare security checks pending; DNS not configured |
 | 0.3 | Create the server and cloud firewall | Paid, **needs approval** | You | **Done** (closed 2026-12-10) |
 | 0.4 | Harden the server (SSH, updates, admin user) | Free | You, guided | **Done** (closed 2026-12-10) |
-| 0.5 | Clone this repo as root, install Docker, apply settings | Free | You, guided | Plan approved; script ready for review |
+| 0.5 | Clone this repo as root, install Docker, apply settings | Free | You, guided | **Done** (closed 2026-12-10; 15-day retention check pending) |
 | 0.6 | DNS records and Caddy serving the placeholder over HTTPS | Free | You, guided | Waiting on 0.3 |
 | 0.7 | Uptime monitoring with email alerts | Free account, **needs approval** | You | Waiting on 0.6 |
 | 0.8 | Run `verify.sh`, outside checks, and close the phase | Free | Both | Waiting on 0.3 to 0.7 |
@@ -164,7 +164,7 @@ Each step is a separate go-ahead; keep one working session open while changing a
 - [x] `ssh deploy@SERVER_IP` works and `sudo` works. _(2026-12-10, reported by you)_
 - [x] `unattended-upgrades` is enabled. _(2026-12-10, reported by you)_
 
-**0.5 plan (approved 2026-12-10; install script prepared, nothing installed)**
+**0.5 plan (approved 2026-12-10)**
 
 Your decisions so far: `deploy` is **not** added to the `docker` group (not approved); provisionally approved are 14-day container and journal retention, a 500 MB journal limit, no longer-retained copy of container logs, unchanged SSH security logs, and manual Docker updates.
 
@@ -252,12 +252,27 @@ Resource use in the container (indicative only): `/var/lib/docker` 58 MB and `/v
 
 *To undo:* `apt-get purge` the five Docker packages, remove the files listed in `targets()`, `/etc/apt/sources.list.d/docker.list` and its key, restart journald and rsyslog.
 
+**0.5 results on the server (2026-12-10)**
+
+You approved pushing; at commit `ae0e2d6` (CI passed) you cloned it as `root` and ran `install-docker.sh`; every check `ok`. You then rebooted. Checked directly over SSH after both, without `sudo`:
+
+- `/srv` and `/srv/infra` root-owned, nothing writable by others; checkout at `ae0e2d6`.
+- The five installed config files match the repo; journald shows 14 days, daily files, 500M.
+- `deploy` not in the `docker` group, no members, Docker socket refused; `sudo` asks for a password; SSH hardening unchanged.
+- After the reboot (new boot ID, 22:56:31 UTC, kernel 6.8.0-155): system `running`, no failed units; docker, containerd, rsyslog, cleanup timer, unattended-upgrades active; swap on, swappiness 10; `docker0` 10.201.0.1/24; only SSH and the local resolver listening.
+- From outside: IPv4 22 open, 80/443 refused, 2375/2376/5432 filtered; IPv6 all filtered; `root` and password logins refused.
+- One update waiting: `tmux`, held back by Ubuntu's phased rollout. No reboot required.
+
+Resource use: Docker 29.10.2, containerd 2.4.3, Buildx 0.39.1, Compose 5.8.1. Disk used 4.1 of 38 GB (32 GB free; was 3.6 GB before), mostly packages and the 83 MB Caddy image. Memory used 431 to 496 MB of 3.8 GB (about 400 MB before), swap unused. Journal 73 MB.
+
+Not checked directly: `sudo` configuration folder (needs root); container log routing after the reboot (checked by the script during install); `verify.sh` as a whole (waits for Caddy and DNS, 0.6).
+
 **0.5 Docker**
-- [ ] `install-docker.sh` finishes with every check `ok` (Docker works with `sudo`; log routing, journal limits, timer, network ranges, SSH and listeners unchanged).
-- [ ] `deploy` is not in the `docker` group; `/srv/infra` is root-owned.
-- [ ] Resource use recorded.
-- [ ] Checks repeated after a reboot.
-- [ ] Pending after close: the oldest journal entry is at most about 15 days old.
+- [x] `install-docker.sh` finishes with every check `ok`.
+- [x] `deploy` is not in the `docker` group; `/srv/infra` is root-owned.
+- [x] Resource use recorded.
+- [x] Checks repeated after a reboot.
+- [ ] Pending: on or after 2026-12-26, the oldest journal entry is at most about 15 days old (`sudo journalctl --no-pager | head -2`).
 
 **0.6 DNS and Caddy**
 - [ ] `https://backendchris.dev` shows the placeholder with a valid certificate.

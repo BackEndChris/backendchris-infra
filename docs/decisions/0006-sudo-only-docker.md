@@ -1,6 +1,6 @@
 # 0006. Docker through sudo only; root-owned deployment files
 
-Status: accepted 2026-12-10. Not yet installed on the server.
+Status: accepted 2026-12-10; installed on the server the same day (`docs/phase-0.md`, 0.5).
 
 ## Context
 Docker has to be installed. Membership of the `docker` group is effectively root without a password. Claude reaches the server over SSH as `deploy`, using a key held in memory on the owner's PC.
