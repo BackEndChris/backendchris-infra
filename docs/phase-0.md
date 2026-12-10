@@ -216,15 +216,37 @@ About 7 GB, leaving about 26 GB. Memory: 0.4 GB used now; Docker itself perhaps 
 
 Retention: no automatic image pruning, because `deploy.sh` needs the running and previous images (on the server they are the only copies). Old images are removed by hand. `verify.sh` fails below 8 GB free.
 
-*Install (after approval):* you clone this repo as `root` to `/srv/infra` at the reviewed commit, then run one script with `sudo` that installs Docker from its apt repository and writes `daemon.json`, the journald, rsyslog, timer and `sudo` settings. Updates `server/SETUP.md` steps 7 and 8, `server/verify.sh` and its tests.
+*Install (after approval):* you clone this repo as `root` to `/srv/infra` at the reviewed commit, then run one script with `sudo` that installs Docker from its apt repository and writes `daemon.json`, the journald, rsyslog and timer settings. Updates `server/SETUP.md` steps 7 and 8, `server/verify.sh` and its tests.
 
 *Prepared 2026-12-10:* `server/install-docker.sh`, `server/docker/`, new `verify.sh` checks, `docs/decisions/0006`, `docs/portfolio-handoff.md`.
 
-*Verified locally:* `test_verify.sh` 33 pass; `test_install_docker.sh` 28 pass (stubbed: checks, rejected configs, wrong signing key, leaked log line). **Not verified:** any real installation, journald, rsyslog, apt repository, the daemon accepting `daemon.json`.
+*Verified locally:* `test_verify.sh` 33 pass; `test_install_docker.sh` 28 pass (stubbed).
+
+**Rehearsal (2026-12-10, approved)** with `server/tests/rehearse_install_docker.sh`: privileged Ubuntu 24.04.5 container running systemd, own network (copy of the server's gateway subnet), own volumes; no host folder, Docker socket or SSH agent. Privileged mode was needed for systemd and a nested Docker daemon; it reaches the Docker Desktop VM's kernel, so units touching devices, kernel settings, clock and disk trim were masked.
+
+| Check | Result |
+| --- | --- |
+| Fresh install | All script checks `ok`. Docker 29.10.2, containerd 2.4.3, Buildx 0.39.1, Compose 5.8.1 |
+| Second run | All `ok`; configs, package list and Docker start time unchanged |
+| Restart | System `running`, no failed units, Docker, rsyslog and timer active, Caddy back and healthy |
+| Networks | `web` 172.30.0.0/24 (Caddy `.2`), `portfolio_backend` 10.200.0.0/24, bridge 10.201.0.0/24 |
+| Logs | Caddy's 36 lines in the journal, none in `/var/log` text files; other messages still reach syslog |
+| Journal limits | Shortened limits: an entry present when logged was gone 75 s later on a quiet system; 80 MB of messages with a 24 MB cap left 18.9 MB |
+| Download failure | Stops at the failed step; rerun succeeds |
+| `apt`/`dpkg` killed mid-install | `dpkg` left broken. Script now stops before any change and prints the repair; following it, the rerun succeeds |
+| Hang-up signal during install | Script finishes |
+| `verify.sh` | New checks all `PASS`; 6 expected failures (no unattended-upgrades or `dig` in the container, no public domain or certificate) |
+| Host cleanup | Containers, networks, volumes and images identical to before |
+
+Resource use in the container (indicative only): `/var/lib/docker` 58 MB and `/var/lib/containerd` 81 MB with the Caddy image; daemons 20 to 125 MB each by cgroup accounting, which includes cache. Server figures are still to be recorded.
+
+*Corrections from the rehearsal:* the claimed `sudo` HOME flaw does not exist on stock Ubuntu 24.04 (configuration change replaced by a check); an interrupted install now has a clear stop and repair.
+
+*Not verifiable in the container:* Hetzner's kernel and firewall; AppArmor and the real boot; `unattended-upgrades` and the other services already on the server; port publishing from the internet and visitor IPs; the 14-day limit over real time and the timer firing on its calendar; the 500 MB cap at full size; real memory and disk use; the Portfolio's scripts under `sudo`.
 
 *Review findings fixed:* log search and group lookup could pass on error; bridge subnet may be printed two ways; UDP ports could cause a false failure; required tools were not checked.
 
-*Remaining risks:* a failure after the first change leaves a partial setup (nothing rolls back; rerunning is safe); the journald "max 500.0M" and log-routing checks rest on message formats not yet seen on this server; Docker packages are the latest stable, not pinned; see 0006 on password capture.
+*Remaining risks:* a failure after the first change leaves a partial setup (nothing rolls back; rerun, after the `dpkg` repair if asked); Docker packages are the latest stable, not pinned; see 0006 on password capture.
 
 *Verification plan:* (1) the script's own checks; (2) over SSH without `sudo`: report, config files and ownership, `deploy` groups, timer, listeners, routes, SSH refusals; (3) outside port probe of IPv4 and IPv6; (4) reboot, then repeat 2 and 3; (5) **pending:** oldest journal entry after 15 days. `verify.sh` as a whole passes only after Caddy and DNS (0.6).
 

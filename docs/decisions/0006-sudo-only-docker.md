@@ -8,7 +8,7 @@ Docker has to be installed. Membership of the `docker` group is effectively root
 ## Decision
 - `deploy` is **not** in the `docker` group, and nobody else is. Docker commands run with `sudo` and the owner's password.
 - Everything run with `sudo` is root-owned and writable by nobody else, including parent directories: `/srv`, `/srv/infra`, later `/srv/portfolio`. Update them with `sudo -H git`.
-- `Defaults always_set_home`, so commands under `sudo` never read the caller's `$HOME` (Docker loads plugins from `$HOME/.docker`).
+- Commands under `sudo` must not read the caller's `$HOME` (Docker loads plugins from `$HOME/.docker`). Ubuntu 24.04 does this by default; the install script and `verify.sh` check it rather than change `sudo`'s configuration. _(A `Defaults always_set_home` drop-in was first planned; the rehearsal showed it was unnecessary.)_
 - Container logs go to journald (tag `ctr-<name>`), kept 14 days (at most about 15), journal capped at 500 MB, with a daily cleanup timer. rsyslog drops `ctr-` messages. SSH security logs keep Ubuntu's retention.
 - Docker's automatic networks use `10.200.0.0/16`, its default bridge `10.201.0.0/24`. `web` stays `172.30.0.0/24`.
 - No automatic image pruning. Docker packages are updated by hand.

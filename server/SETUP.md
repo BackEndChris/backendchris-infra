@@ -144,7 +144,7 @@ sudo -H git -C /srv/infra checkout --detach <reviewed commit>
 sudo -H bash /srv/infra/server/install-docker.sh
 ```
 
-It installs Docker from Docker's apt repository and applies the settings in `server/docker/`: logs to the journal with 14-day retention, network ranges, a build cache target and `sudo`'s HOME rule. It checks first, verifies afterwards and writes `/var/log/backendchris-install-docker.log`.
+It installs Docker from Docker's apt repository and applies the settings in `server/docker/`: logs to the journal with 14-day retention, network ranges and a build cache target. If an install is interrupted, running it again says how to repair `dpkg`. It checks first, verifies afterwards and writes `/var/log/backendchris-install-docker.log`.
 
 **Do not** add `deploy` or anyone else to the `docker` group: that is root without a password. Use `sudo docker ...`.
 
