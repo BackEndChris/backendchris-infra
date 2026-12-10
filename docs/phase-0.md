@@ -145,6 +145,11 @@ Each step is a separate go-ahead; keep one working session open while changing a
 6. **Swap (recommended):** a 2 GB swap file, `vm.swappiness=10`, as a margin for image builds on the server. Memory use is not yet measured. Note that Docker lets a memory-limited container also use swap, up to its limit again, unless told otherwise.
 7. **Verify:** reboot once more and repeat the checks.
 
+**0.4 progress (2026-12-10)**
+- Step 1, firewall: done and probed from outside.
+- Step 2, updates: done. Reported by you, not checked from here: package metadata refreshed; all 22 standard LTS security updates installed; none removed or held back; manual reboot; SSH reconnect works; kernel 6.8.0-155-generic; nothing left to upgrade; no failed systemd units; no reboot-required file; Ubuntu 24.04.5 LTS.
+- Step 3, admin user `deploy`: in progress. Root SSH stays enabled until key login and `sudo` for `deploy` are verified in a separate session.
+
 **0.4 Hardening**
 - [ ] From your computer, `ssh root@SERVER_IP` is refused.
 - [ ] `ssh -o PubkeyAuthentication=no deploy@SERVER_IP` is refused (no password logins).
