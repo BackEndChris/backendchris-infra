@@ -42,7 +42,7 @@ In the Hetzner Console:
 | Location | Nuremberg or Falkenstein (Germany) | Close to you and your visitors, EU data protection |
 | Image | Ubuntu 24.04 LTS | Long-term support: security updates until 2029 |
 | Type | Shared vCPU, x86, 2 vCPU / 4 GB RAM (CX23 or the closest available) | Enough for Caddy, three small apps and two small Postgres databases |
-| Networking | Public IPv4 + IPv6 | The site is served over IPv4 only in v1 (no AAAA records, see `docs/decisions/0004`). An IPv6 address, if assigned, is used for outbound traffic only: the firewall below allows no inbound IPv6. |
+| Networking | Public IPv4 + IPv6 | The site is served over IPv4 only in v1 (no AAAA records, see `docs/decisions/0004`). An IPv6 address, if assigned, is used for outbound traffic only: the firewall below allows no inbound IPv6 except ICMP. |
 | SSH key | Paste the contents of `id_ed25519_backendchris.pub` | The server is created with key login only |
 | Firewall | Create one now (see step 6) and attach it | The server is never exposed without it |
 | Backups | Off | Backups are handled by our own scripts (Phase 1). Hetzner's paid backups are an optional extra. |
@@ -103,7 +103,7 @@ In the Hetzner Console, create a firewall named `backendchris-web` with these **
 | TCP | 80 | Any IPv4 | HTTP, redirected to HTTPS |
 | TCP | 443 | Any IPv4 | HTTPS |
 | UDP | 443 | Any IPv4 | HTTP/3 |
-| ICMP | | Any IPv4 | Ping, for diagnosis |
+| ICMP | | Any IPv4 and IPv6 | Ping and network error messages |
 
 Everything else inbound is blocked. Outbound stays open.
 

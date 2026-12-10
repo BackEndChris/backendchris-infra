@@ -34,7 +34,7 @@ This behaviour is expected from Docker's documentation but has **not yet been ve
 - v1 is served over **IPv4 only**.
 - **No AAAA records** are published for `backendchris.dev`, `www` or any subdomain.
 - Caddy publishes its ports on IPv4 only (`0.0.0.0:80`, `0.0.0.0:443`, `0.0.0.0:443/udp`), so the web ports don't listen on IPv6 at all, even for a visitor who connects to the server's IPv6 address directly.
-- The server keeps its IPv6 address for outbound traffic and SSH; the cloud firewall rules are unchanged.
+- The server keeps its IPv6 address for outbound traffic only. The cloud firewall allows no inbound IPv6 for TCP 22, 80, 443 or UDP 443, so SSH is IPv4-only too. ICMP stays open on both, so IPv6 error and path-MTU messages for outbound connections are not at risk. _(Changed 2026-12-10, approved: this record first said SSH would use IPv6.)_
 - `server/verify.sh` fails if an AAAA record exists or a web port listens on IPv6.
 
 ### Before IPv6 can be turned on (later, needs approval)

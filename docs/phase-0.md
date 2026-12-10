@@ -14,8 +14,8 @@ This is the PRD's roadmap phase 1 ("Server"); see the numbering table in `README
 | --- | --- | --- | --- | --- |
 | 0.1 | Infra repo scaffold, docs and decision records | Free | Claude | **Done** (closed 2026-12-09) |
 | 0.2 | Buy the domain | Paid, **needs approval** | You | Registered (Cloudflare); Cloudflare security checks pending; DNS not configured |
-| 0.3 | Create the server and cloud firewall | Paid, **needs approval** | You | Server verified; **open:** firewall also allows IPv6 |
-| 0.4 | Harden the server (SSH, updates, admin user) | Free | You, guided | Plan proposed, awaiting approval |
+| 0.3 | Create the server and cloud firewall | Paid, **needs approval** | You | **Done** (closed 2026-12-10) |
+| 0.4 | Harden the server (SSH, updates, admin user) | Free | You, guided | Plan approved; in progress |
 | 0.5 | Install Docker, apply daemon settings, clone this repo | Free | You, guided | Waiting on 0.3 |
 | 0.6 | DNS records and Caddy serving the placeholder over HTTPS | Free | You, guided | Waiting on 0.3 |
 | 0.7 | Uptime monitoring with email alerts | Free account, **needs approval** | You | Waiting on 0.6 |
@@ -46,7 +46,7 @@ Purchases and account sign-ups are done by you, after you approve them. Claude n
 
 The CX23 became available and you bought `backendchris-prod-01` (reported by you; not yet verified). The "Milestone 0.3, blocked" text above is history. You approved the continuation plan: Phase 0 order unchanged, then `docs/phase-1.md`; manual SSH for first verification and hardening; journald retention in principle (policy to be presented first); automatic reboots deferred until monitoring and recovery exist; resource figures provisional until measured. Every live-server change keeps its own approval.
 
-- **2026-12-10, firewall allows IPv6:** the rules were recorded as IPv4 only, but the console shows IPv4 and IPv6 sources and port 22 answers over IPv6. `docs/decisions/0004` also says the firewall rules were unchanged and SSH uses IPv6, which conflicts with `SETUP.md` step 6. To be settled by step 1 of the 0.4 plan.
+- **2026-12-10, firewall allows IPv6:** the rules were recorded as IPv4 only, but the console shows IPv4 and IPv6 sources and port 22 answers over IPv6. `docs/decisions/0004` also says the firewall rules were unchanged and SSH uses IPv6, which conflicts with `SETUP.md` step 6. Settled the same day by step 1 of the 0.4 plan: you removed the IPv6 sources from the TCP and UDP rules, and ADR 0004 and `SETUP.md` now agree. The table above records the state before the fix.
 
 ## Roadmap amendment (2026-12-09)
 
@@ -109,7 +109,7 @@ Run on Windows 10 with Docker Desktop 29.10.1 (Compose v5.8.1) and Git 2.55. Ima
 
 **0.3 Server**
 - [x] A dedicated SSH key exists (`id_ed25519_backendchris`, passphrase set; the private key never leaves your computer). The public key is uploaded to Hetzner as `backendchris-vps`. Reported by you; not checked from here.
-- [ ] The `backendchris-web` cloud firewall has five inbound rules (TCP 22, 80, 443, UDP 443, ICMP), IPv4 sources only. **Not met:** the rules also allow IPv6 (console, and probed from outside on 2026-12-10). The earlier tick, based on the report of IPv4 only, was wrong.
+- [x] The `backendchris-web` cloud firewall has five inbound rules: TCP 22, 80, 443 and UDP 443 with IPv4 sources only, ICMP with both. Fixed and re-probed on 2026-12-10: over IPv4, 22 open and 80/443 refused; over IPv6, 22, 80 and 443 unanswered and ping answers. UDP 443 not probed (nothing listens yet). An earlier tick, before the fix, was wrong.
 - [x] The server `backendchris-prod-01` runs Ubuntu 24.04 LTS, was created with that key, and has the firewall attached (verification below).
 
 ### Milestone 0.3 verification (2026-12-10)
@@ -133,7 +133,7 @@ Run on Windows 10 with Docker Desktop 29.10.1 (Compose v5.8.1) and Git 2.55. Ima
 
 **Not checked:** the SSH host key (accepted on first use, not compared independently); which pending updates are security fixes; whether daily upgrades are switched on in APT; the root password's status; UDP 443 (nothing listens yet).
 
-**0.4 Hardening plan (proposed, not approved)**
+**0.4 Hardening plan (approved 2026-12-10, including swap)**
 
 Each step is a separate go-ahead; keep one working session open while changing access.
 
