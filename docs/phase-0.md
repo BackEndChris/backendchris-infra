@@ -164,26 +164,59 @@ Each step is a separate go-ahead; keep one working session open while changing a
 - [x] `ssh deploy@SERVER_IP` works and `sudo` works. _(2026-12-10, reported by you)_
 - [x] `unattended-upgrades` is enabled. _(2026-12-10, reported by you)_
 
-**0.5 proposal (2026-12-10, not approved)**
+**0.5 revised proposal (2026-12-10, awaiting approval; nothing installed)**
 
-Decisions needed: (1) `deploy` in the `docker` group or not; (2) log retention.
+Your decisions so far: `deploy` is **not** added to the `docker` group (not approved); provisionally approved are 14-day container and journal retention, a 500 MB journal limit, no longer-retained copy of container logs, unchanged SSH security logs, and manual Docker updates.
 
-*Log destinations (read from the server over SSH, before Docker):*
+*1. Docker permissions*
 
-| Destination | Holds | Retention now | Proposed |
-| --- | --- | --- | --- |
-| Container output (Caddy, app, Postgres), journald driver | Visitor IPs, errors, possibly submitted data | None yet | 14 days |
-| journald (`/var/log/journal`, 12 MB) | All system messages | No time limit | `MaxRetentionSec=14day`, `MaxFileSec=1day` (so at most 15 days), `SystemMaxUse=500M` |
-| rsyslog `syslog`, `auth.log`, `kern.log` | Copies of journal messages; SSH attempts with IPs | Weekly, 4 kept | Unchanged; container output excluded, so no second copy of visitor data |
-| `btmp`, `wtmp`, `lastlog` | Logins and failed logins with IPs | Monthly, 1 kept | Unchanged |
-| apt, dpkg, cloud-init, unattended-upgrades | No visitor data | Up to 12 months | Unchanged |
-| Caddy access log | Not enabled | | Stays off |
+| Option | Portfolio `deploy.sh` (deploy, rollback, restore) | Caddy and visitor IPs | Agent SSH | Verdict |
+| --- | --- | --- | --- | --- |
+| Rootful Docker, `sudo` | Works unchanged under `sudo` | Unchanged | No Docker access; you run a reviewed command | **Recommended** |
+| Rootless Docker | Docker CLI works unchanged | Source IPs not preserved by default (needs RootlessKit 3.0+ and `userland-proxy: false`, or a slower network driver); ports 80/443 need an extra setting; no AppArmor for containers; needs lingering | Full Docker control, including app secrets and data, without root | Not now: more parts, and visitor IPs are essential |
+| Root-owned wrapper with a `NOPASSWD` rule for fixed commands | Wrapper calls `deploy <sha>` and `--rollback`; `--init` and `--restore` keep the password | Unchanged | Can deploy a release, nothing else | Possible later, separate approval |
 
-Journald currently forwards everything to rsyslog, so the container exclusion (tag containers `ctr-<name>`, drop that program name in rsyslog) must be added and tested, or syslog keeps visitor data for about 5 weeks. A full 500 MB cap removes entries before 14 days. Database dumps are not logs and need their own retention later.
+Consequences of the recommended option:
+- `/srv/infra` and `/srv/portfolio` are owned by `root` and updated with `sudo git`. Otherwise someone holding the loaded key could edit a script that you later run with `sudo`.
+- The Portfolio handoff (item 3) expects a `deploy`-owned clone with Docker access. This is a deviation to tell the Portfolio conversation; its scripts need no change.
+- `.env`, `state/` and `backups/` become root-owned. The off-server backup job (Phase 1) must be designed for that.
+- Claude can still check files, services, ports, disk and memory. `docker ps`, logs and stats need a command you run.
 
-*Install steps:* a reviewed script you run with `sudo` (Docker's apt repository; Compose plugin 2.20 or newer; `daemon.json` with the journald driver, tag and `live-restore`; journald and rsyslog settings; `/srv` owned by `deploy`; group membership if approved). Claude then clones this repo to `/srv/infra` and verifies. `verify.sh` and its tests must replace the `max-size` check and add the retention settings. Docker packages are not covered by unattended upgrades.
+*2. Log retention*
 
-*Correction:* ADR 0004 says `172.30.0.0/24` is outside Docker's default ranges. It is inside them (`172.28.0.0/14`). The risk is low, since Caddy creates `web` before other networks exist, but the record needs correcting.
+| Destination | Retention |
+| --- | --- |
+| Container output, `journald` driver, tag `ctr-<name>` | At most about 15 days |
+| journal: `MaxRetentionSec=14day`, `MaxFileSec=1day`, `SystemMaxUse=500M`, plus a daily `journalctl --rotate --vacuum-time=14d` timer | At most about 15 days |
+| rsyslog text files | Container output dropped by tag; everything else as today |
+| `auth.log`, `btmp`, `wtmp` | Unchanged |
+
+Limitations:
+- journald deletes whole archived files only, so entries can last about a day over 14. Its documentation does not say when time-based deletion runs, hence the timer. A full 500 MB removes entries sooner.
+- The timer applies to the whole journal, including its copy of SSH events; the longer security-log copies in text files stay.
+- Not covered: database contents and dumps, copies you paste or download, and anything Hetzner or Cloudflare keep.
+- **Not yet verified.** After install: the tag appears in the journal; a test line appears in none of `/var/log/*`; the timer runs and succeeds. The 15-day bound can only be confirmed after 15 days (check the oldest entry).
+- Final privacy notice wording remains a public release requirement.
+
+*3. Network ranges*
+
+Docker's built-in pools include `172.30.0.0/24` (our `web`) and the server's gateway `172.31.1.1`. Proposed in `daemon.json`: `"bip": "10.201.0.1/24"` and `"default-address-pools": [{"base": "10.200.0.0/16", "size": 24}]`. Automatic networks, including `portfolio_backend`, then cannot take `web`'s range, whatever the start order. `web` stays unchanged, so the Portfolio's trusted address `172.30.0.2`, tests and rehearsal need no change. `verify.sh` gets a check. Any future private network must avoid `10.200.0.0/16` and `10.201.0.0/24`.
+
+*4. Resources (CX23: 33 GB disk free, 3.7 GB RAM)*
+
+| Disk | Estimate | Basis |
+| --- | --- | --- |
+| Docker packages | 0.5 GB | estimate |
+| Caddy, Postgres, three app images | 1.6 GB | local sizes: 83 MB, 656 MB, 273 MB each |
+| Build cache | 3 GB (`builder.gc.defaultKeepStorage`) | a target, not a hard limit; this PC's cache reached 14 GB uncapped |
+| Journal | 0.5 GB | configured cap |
+| Database and dumps | 1 GB | assumption |
+
+About 7 GB, leaving about 26 GB. Memory: 0.4 GB used now; Docker itself perhaps 0.1 to 0.2 GB (estimate); limits for Caddy, app and database total 1 GB, plus 256 MB during a deploy. The two other projects are not sized. Building images on the server is the unmeasured peak.
+
+Retention: no automatic image pruning, because `deploy.sh` needs the running and previous images (on the server they are the only copies). Old images are removed by hand. `verify.sh` fails below 8 GB free.
+
+*Install (after approval):* one reviewed script you run with `sudo` installs Docker from its apt repository, writes `daemon.json`, the journald, rsyslog and timer settings, and clones this repo to a root-owned `/srv/infra`. Updates `server/SETUP.md` steps 7 and 8, `server/verify.sh` and its tests.
 
 **0.5 Docker**
 - [ ] `docker run --rm hello-world` works as `deploy`.

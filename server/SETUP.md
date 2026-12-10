@@ -130,6 +130,8 @@ Everything else inbound is blocked. Outbound stays open.
 
 ## 7. Install Docker
 
+> **On hold (2026-12-10):** adding `deploy` to the `docker` group is not approved. Do not follow steps 7 and 8 until milestone 0.5 is approved (`docs/phase-0.md`).
+
 Follow Docker's official instructions for Ubuntu (the apt repository method, not the snap package):
 https://docs.docker.com/engine/install/ubuntu/
 
