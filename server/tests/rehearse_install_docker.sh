@@ -22,6 +22,7 @@ cd "$(dirname "$0")/../.."
 up() {
   local work
   work="$(mktemp -d)"
+  if command -v cygpath >/dev/null; then work="$(cygpath -m "$work")"; fi # Windows git and docker
   cat >"$work/boot.sh" <<'BOOT'
 #!/bin/bash
 set -e
@@ -55,7 +56,7 @@ BOOT
   rm -rf "$work"
   docker start "$NAME" >/dev/null
   wait_boot
-  docker exec "$NAME" bash -c 'set -e; umask 022; mkdir -p /srv; git clone -q /root/repo.bundle /srv/infra
+  docker exec "$NAME" bash -c 'set -e; umask 022; mkdir -p /srv; git init -q /srv/infra; git -C /srv/infra pull -q /root/repo.bundle HEAD
     install -m 644 /srv/infra/server/sshd-hardening.conf /etc/ssh/sshd_config.d/10-hardening.conf
     systemctl restart ssh; echo "loaded $(git -C /srv/infra rev-parse --short HEAD)"'
 }
