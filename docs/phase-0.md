@@ -15,7 +15,7 @@ This is the PRD's roadmap phase 1 ("Server"); see the numbering table in `README
 | 0.1 | Infra repo scaffold, docs and decision records | Free | Claude | **Done** (closed 2026-12-09) |
 | 0.2 | Buy the domain | Paid, **needs approval** | You | Registered (Cloudflare); Cloudflare security checks pending; DNS not configured |
 | 0.3 | Create the server and cloud firewall | Paid, **needs approval** | You | **Done** (closed 2026-12-10) |
-| 0.4 | Harden the server (SSH, updates, admin user) | Free | You, guided | Plan approved; in progress |
+| 0.4 | Harden the server (SSH, updates, admin user) | Free | You, guided | **Done** (closed 2026-12-10) |
 | 0.5 | Install Docker, apply daemon settings, clone this repo | Free | You, guided | Waiting on 0.3 |
 | 0.6 | DNS records and Caddy serving the placeholder over HTTPS | Free | You, guided | Waiting on 0.3 |
 | 0.7 | Uptime monitoring with email alerts | Free account, **needs approval** | You | Waiting on 0.6 |
@@ -153,7 +153,10 @@ Each step is a separate go-ahead; keep one working session open while changing a
 - Step 5, automatic security updates: done. Reported by you, not checked from here: `unattended-upgrades` and `bind9-dnsutils` installed; daily list updates and unattended upgrades on; security repositories in the allowed origins; automatic reboot not enabled; service enabled and active; both apt timers scheduled; dry run found nothing to upgrade or remove, no visible errors; UTC; no reboot-required file.
 - Agent-assisted SSH (approved 2026-12-10): your key is loaded into Git's in-memory `ssh-agent` for 4 hours; Claude connects as `deploy` with no agent forwarding. `sudo` still asks for the password, which only you type. Revoke with `ssh-add -D; ssh-agent -k`.
 - **Checked directly over SSH on 2026-12-10** (steps 2 to 5, previously reported only): groups include `sudo`; `sudo -n` refused without a password; `10-hardening.conf` has the four settings; `root` key login and password-only login refused; `.ssh` 700 and `authorized_keys` 600 with one key; APT daily updates and unattended upgrades on, no automatic reboot setting, security origins listed, service enabled and active, timers scheduled; nothing upgradable; no failed units or reboot-required file; UTC; only SSH and the loopback resolver listening. Not checked: `sshd -T` (needs root).
-- Step 6, 2 GB swap file: in progress. No swap yet; `server/add-swap.sh` uploaded to `deploy`'s home, checksum matches, awaiting your review and `sudo` run.
+- Step 6, 2 GB swap file: done. You ran `server/add-swap.sh` (checksum verified). Checked over SSH: `/swapfile` 2 GiB, `root:root`, 600, active; swappiness 10; one `fstab` line, backup kept. `findmnt --verify`: no errors; your two warnings (a regular file as swap source; systemd not yet reloaded after the `fstab` edit) are expected and harmless. The uploaded script was removed from `deploy`'s home afterwards.
+- Step 7, reboot and verify: done. You rebooted; checked over SSH: new boot (21:17:50 UTC), kernel 6.8.0-155-generic; swap active again, now from `/etc/fstab`; swappiness 10; SSH settings and key permissions unchanged; `sudo` still asks for a password; `root` and password-only logins refused; daily updates on, no automatic reboot, timers active; system `running`, no failed units, nothing upgradable, no reboot-required file; clock synchronised, UTC; 33 GB free; only SSH and the loopback resolver listening. From outside: IPv4 22 open, 80/443 refused; IPv6 22/80/443 filtered.
+
+**M0.4 closed 2026-12-10.**
 
 **0.4 Hardening**
 - [x] From your computer, `ssh root@SERVER_IP` is refused. _(2026-12-10, reported by you)_

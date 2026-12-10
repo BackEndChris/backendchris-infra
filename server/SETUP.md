@@ -55,7 +55,8 @@ ssh root@SERVER_IP
 apt update && apt upgrade -y
 adduser deploy                      # set a strong password; it's only used for sudo
 usermod -aG sudo deploy
-rsync --archive --chown=deploy:deploy ~/.ssh /home/deploy
+install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
+install -m 600 -o deploy -g deploy /root/.ssh/authorized_keys /home/deploy/.ssh/authorized_keys   # only the key list
 ```
 
 **Why:** `root` can do anything, so it's a bad account to log in with every day. `deploy` logs in with your key and uses `sudo` when it needs root powers, which makes every root action deliberate.
