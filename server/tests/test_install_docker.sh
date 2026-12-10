@@ -24,8 +24,7 @@ stub dpkg-query '[ "${!#}" = "${T_PKG-none}" ] && echo installed || exit 1'
 stub df        'printf "Avail\n%s\n" "$T_DF"'
 stub ip        'printf "%s\n" "$T_ROUTES"'
 stub systemctl '[ "$1" = is-active ] || echo "systemctl $*" >>"$CALLS"'
-stub visudo    'case "$*" in *-cqf*) exit 0;; esac; [ "${T_VISUDO-}" = FAIL ] && exit 1; [ "${T_VISUDO-}" = FAIL_AFTER ] && [ -e "$ETC/sudoers.d/50-set-home" ] && exit 1; exit 0'
-stub sudo      'echo /root'
+stub sudo      'echo "${T_SUDO_HOME-/root}"'
 stub sshd      'echo "permitrootlogin no"'
 stub ss        'echo "LISTEN 0 4096 0.0.0.0:22 0.0.0.0:*"'
 stub rsyslogd  'exit "${T_RSYSLOGD_RC-0}"'
@@ -42,7 +41,7 @@ stub install   "a=(); while [ \$# -gt 0 ]; do case \"\$1\" in -o|-g) shift 2;; *
 
 good_env() {
   R="$WORK/root"; rm -rf "$R"
-  mkdir -p "$R/etc/sudoers.d" "$R/etc/apt/sources.list.d" "$R/etc/rsyslog.d" "$R/var/log" "$R/repo/server"
+  mkdir -p "$R/etc/apt/sources.list.d" "$R/etc/rsyslog.d" "$R/var/log" "$R/repo/server"
   cp "$SCRIPT" "$R/repo/server/"; cp -r "$HERE/../docker" "$R/repo/server/docker"
   chmod -R go-w "$R"
   echo 'VERSION_CODENAME=noble' >"$R/etc/os-release"
@@ -51,7 +50,7 @@ good_env() {
   : >"$CALLS"; rm -f "$JOURNAL"
   export T_UID=0 T_GROUPS='deploy sudo users' T_GETENT='' T_GETENT_RC=2 T_PKG=none T_DF=30000000
   export T_ROUTES=$'default via 172.31.1.1 dev eth0\n172.31.1.1 dev eth0 scope link\n185.12.64.1 via 172.31.1.1 dev eth0'
-  export T_VISUDO='' T_RSYSLOGD_RC=0 T_FPR=9DC858229FC7DD38854AE2D88D81803C0EBFCD88 T_LEAK=0
+  export T_SUDO_HOME=/root T_RSYSLOGD_RC=0 T_FPR=9DC858229FC7DD38854AE2D88D81803C0EBFCD88 T_LEAK=0
 }
 
 # in_script <command>: source the script from the test tree and run the command
@@ -75,7 +74,7 @@ expect() { # <name> <test command...>
 }
 
 good_env; case_ "healthy server passes the checks"      preflight "all checks passed" 0
-expect    "the checks change nothing" test ! -s "$CALLS" -a ! -e "$ETC/sudoers.d/50-set-home" -a ! -e "$ETC/docker"
+expect    "the checks change nothing" test ! -s "$CALLS" -a ! -e "$ETC/docker"
 good_env; T_UID=1000;                 case_ "not root"                preflight "run with sudo" 1
 good_env; chmod g+w "$R/repo/server/install-docker.sh"
                                       case_ "script writable by group" preflight "is writable by group or others" 1
@@ -96,9 +95,7 @@ good_env; T_ROUTES=$'default via 172.30.0.1 dev eth0'; case_ "gateway inside web
 good_env; T_ROUTES+=$'\n10.201.0.0/24 dev docker0\n172.30.0.0/24 dev br-0a1b2c3d4e5f'
                                       case_ "Docker's own bridges (second run)" preflight "all checks passed" 0
 good_env; T_ROUTES='';                case_ "no routes"               preflight "no routes found" 1
-good_env; T_VISUDO=FAIL;              case_ "sudo config already broken" preflight "does not validate" 1
-good_env; T_VISUDO=FAIL_AFTER;        case_ "sudo drop-in rejected"   configure_host "file removed" 1
-expect    "rejected sudo drop-in is gone" test ! -e "$ETC/sudoers.d/50-set-home"
+good_env; T_SUDO_HOME=/home/deploy;   case_ "sudo keeps the caller's HOME" preflight "sudo keeps the caller" 1
 good_env; T_RSYSLOGD_RC=1;            case_ "rsyslog rejects filter"  configure_host "rsyslog rejects the filter" 1
 expect    "rejected filter is gone" test ! -e "$ETC/rsyslog.d/20-containers.conf"
 good_env; T_FPR=0000000000000000000000000000000000000000

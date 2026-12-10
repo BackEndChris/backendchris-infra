@@ -22,6 +22,7 @@ STUBS="$WORK/stubs"; mkdir -p "$STUBS"
 stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$STUBS/$1"; chmod +x "$STUBS/$1"; }
 
 stub id          'case "$1" in -u) echo 0;; -nG) [ "${T_GROUPS-}" = FAIL ] && exit 1; echo "$T_GROUPS";; esac'
+stub sudo        'echo "$T_SUDO_HOME"'
 stub getent      '[ "${T_GETENT-}" = FAIL ] && exit 2; echo "$T_GETENT"'
 stub df          '[ "${T_DF-}" = FAIL ] && exit 1; printf "Avail\n%s\n" "$T_DF"'
 stub sshd        '[ "${T_SSHD-}" = FAIL ] && exit 255; printf "%s\n" "$T_SSHD"'
@@ -71,15 +72,14 @@ good_env() {
   export T_DIG='' T_A=203.0.113.7 T_AAAA='' T_AAAA_WWW=''
   INFRA="$WORK/infra"; rm -rf "$INFRA"; mkdir -p "$INFRA/caddy"
   echo 'DOMAIN=example.test' > "$INFRA/caddy/.env"; chmod 600 "$INFRA/caddy/.env"
-  export T_GROUPS='deploy sudo users' T_GETENT='docker:x:988:' T_DF=30000000
+  export T_GROUPS='deploy sudo users' T_GETENT='docker:x:988:' T_DF=30000000 T_SUDO_HOME=/root
   mkdir -p "$INFRA/server"; cp -r "$HERE/../docker" "$INFRA/server/docker"
   ETC="$WORK/etc"; rm -rf "$ETC"
-  mkdir -p "$ETC/docker" "$ETC/systemd/journald.conf.d" "$ETC/systemd/system" "$ETC/rsyslog.d" "$ETC/sudoers.d"
+  mkdir -p "$ETC/docker" "$ETC/systemd/journald.conf.d" "$ETC/systemd/system" "$ETC/rsyslog.d"
   cp "$HERE/../docker/daemon.json" "$ETC/docker/daemon.json"
   cp "$HERE/../docker/journald-retention.conf" "$ETC/systemd/journald.conf.d/50-retention.conf"
   cp "$HERE/../docker/journal-vacuum.service" "$HERE/../docker/journal-vacuum.timer" "$ETC/systemd/system/"
   cp "$HERE/../docker/rsyslog-containers.conf" "$ETC/rsyslog.d/20-containers.conf"
-  cp "$HERE/../docker/sudoers-set-home" "$ETC/sudoers.d/50-set-home"
   chmod -R go-w "$INFRA"
 }
 
@@ -127,7 +127,7 @@ good_env; rm "$ETC/systemd/journald.conf.d/50-retention.conf"
                                               case_ "journal retention file missing"           "journal retention matches the repo" 1
 good_env; rm "$ETC/rsyslog.d/20-containers.conf"
                                               case_ "container log filter missing"             "container log filter matches the repo" 1
-good_env; echo x >> "$ETC/sudoers.d/50-set-home"; case_ "sudo setting changed"               "sudo HOME setting matches the repo" 1
+good_env; T_SUDO_HOME=/nonexistent;           case_ "sudo keeps the caller's HOME"           "sudo does not keep the caller's HOME" 1
 good_env; T_SYSTEMCTL_FAIL='is-active:journal-vacuum.timer'
                                               case_ "cleanup timer inactive"                   "journal cleanup timer active" 1
 good_env; T_GROUPS='deploy sudo docker';      case_ "deploy in the docker group"               "deploy is not in the docker group" 1

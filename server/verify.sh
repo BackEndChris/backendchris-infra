@@ -66,7 +66,6 @@ installed_as "journal retention"      journald-retention.conf systemd/journald.c
 installed_as "journal cleanup service" journal-vacuum.service systemd/system/journal-vacuum.service
 installed_as "journal cleanup timer"  journal-vacuum.timer    systemd/system/journal-vacuum.timer
 installed_as "container log filter"   rsyslog-containers.conf rsyslog.d/20-containers.conf
-installed_as "sudo HOME setting"      sudoers-set-home        sudoers.d/50-set-home
 check "journal cleanup timer enabled" systemctl is-enabled journal-vacuum.timer
 check "journal cleanup timer active"  systemctl is-active journal-vacuum.timer
 check "shared 'web' network exists"   docker network inspect web
@@ -77,6 +76,9 @@ check "caddy has the trusted address $CADDY_IP" bash -c \
   "a=\"\$(docker inspect -f '{{(index .NetworkSettings.Networks \"web\").IPAddress}}' $CADDY_CONTAINER)\" || exit 1; [ \"\$a\" = $CADDY_IP ]"
 
 echo "== Privileges"
+# Docker loads plugins from $HOME/.docker, so sudo must not keep the caller's HOME.
+check "sudo does not keep the caller's HOME" bash -c \
+  '[ "$(HOME=/nonexistent sudo -n sh -c "echo \$HOME")" = /root ]'
 check "$ADMIN_USER is not in the docker group" bash -c \
   "g=\"\$(id -nG $ADMIN_USER)\" || exit 1; [ -n \"\$g\" ] && ! grep -qw docker <<<\"\$g\""
 check "docker group has no members" bash -c \

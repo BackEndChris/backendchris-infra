@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Milestone 0.5: install Docker Engine and apply the log, network and sudo
+# Milestone 0.5: install Docker Engine and apply the log and network
 # settings in server/docker/ (docs/decisions/0006).
 #
 # Run only from a root-owned clone:
@@ -35,7 +35,6 @@ ok() { echo "ok    $*"; }
 # Where each file from server/docker/ is installed, and its mode.
 targets() {
   cat <<LIST
-sudoers-set-home         $ETC/sudoers.d/50-set-home                     440
 journald-retention.conf  $ETC/systemd/journald.conf.d/50-retention.conf 644
 journal-vacuum.service   $ETC/systemd/system/journal-vacuum.service     644
 journal-vacuum.timer     $ETC/systemd/system/journal-vacuum.timer       644
@@ -114,7 +113,7 @@ preflight() {
   step "checks (nothing is changed yet)"
   [ "$(id -u)" -eq 0 ] || die "run with sudo -H"
   local c
-  for c in curl gpg python3 ip ss sshd visudo rsyslogd logger systemd-analyze apt-get dpkg-query; do
+  for c in curl gpg python3 ip ss sshd sudo rsyslogd logger systemd-analyze apt-get dpkg-query; do
     command -v "$c" >/dev/null || die "required command missing: $c"
   done
   grep -qx 'VERSION_CODENAME=noble' "$ETC/os-release" || die "expected Ubuntu 24.04"
@@ -133,7 +132,9 @@ preflight() {
   [ "$(df --output=avail -k / | tail -n 1 | tr -d ' ')" -ge "$MIN_FREE_KB" ] || die "less than 8 GB free on /"
   check_routes
   systemctl is-active --quiet rsyslog || die "rsyslog is not running"
-  visudo -cq || die "the current sudo configuration does not validate"
+  # Commands under sudo must read root's settings, not the caller's: Docker, for
+  # one, loads plugins from $HOME/.docker. Ubuntu does this by default.
+  [ "$(HOME=/nonexistent sudo -n sh -c 'echo "$HOME"')" = /root ] || die "sudo keeps the caller's HOME"
   SSH_BEFORE="$(ssh_policy)" || die "sshd -T failed"
   [ -n "$SSH_BEFORE" ] || die "sshd -T printed nothing"
   LISTEN_BEFORE="$(public_listeners)" || die "could not list listeners"
@@ -141,13 +142,6 @@ preflight() {
 }
 
 configure_host() {
-  step "sudo: always use root's HOME"
-  visudo -cqf "$CONF_DIR/sudoers-set-home" || die "sudoers file does not validate"
-  put sudoers-set-home
-  visudo -cq || { rm -f "$ETC/sudoers.d/50-set-home"; die "sudo configuration invalid; file removed"; }
-  [ "$(HOME=/nonexistent sudo -n sh -c 'echo "$HOME"')" = /root ] || die "sudo still keeps the caller's HOME"
-  ok "sudoers"
-
   step "journal limits and daily cleanup"
   put journald-retention.conf
   put journal-vacuum.service
