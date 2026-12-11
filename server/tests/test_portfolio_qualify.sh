@@ -33,7 +33,8 @@ LISTEN 0 4096 127.0.0.53%lo:53 0.0.0.0:*}"'
 stub docker '
 echo "docker $*" >>"$CALLS"
 case "$1" in
-  stats) echo "portfolio-app,1.5%,100MiB / 256MiB"; echo "portfolio-portfolio-db-1,0.5%,0.2GiB / 512MiB"; exit 0 ;;
+  stats) n=$(( $(cat "$WORK/statn" 2>/dev/null || echo 0) + 1 )); echo $n >"$WORK/statn"
+         if [ $((n % 2)) = 0 ]; then echo "portfolio-app,1.5%,9.5MiB / 256MiB"; else echo "portfolio-app,1.5%,100MiB / 256MiB"; fi; echo "portfolio-portfolio-db-1,0.5%,0.2GiB / 512MiB"; exit 0 ;;
   port) printf "%s" "${T_PORTS-}"; exit 0 ;;
   image) case "$2" in inspect) [ -z "${T_NOIMAGE-}" ] || exit 1 ;; ls) echo "ghcr.io/backendchris/backendchris-portfolio:x 275MB" ;; esac; exit 0 ;;
   network) [ -z "${T_NONET-}" ] || exit 1
@@ -72,7 +73,7 @@ exit 0'
 fresh() {
   I="$WORK/infra"; P="$WORK/srv/portfolio"; R="$WORK/results"; REMOTE="$WORK/remote"
   CALLS="$WORK/calls"; export WORK CALLS I
-  rm -rf "$I" "$WORK/srv" "$R" "$REMOTE" "$CALLS" "$WORK/image" "$WORK/front" "$WORK/caddy_up" "$WORK/lowdisk" "$WORK/restored"; mkdir -p "$I/caddy" "$I/server" "$WORK/srv" "$REMOTE"
+  rm -rf "$I" "$WORK/srv" "$R" "$REMOTE" "$CALLS" "$WORK/image" "$WORK/front" "$WORK/caddy_up" "$WORK/lowdisk" "$WORK/restored" "$WORK/statn"; mkdir -p "$I/caddy" "$I/server" "$WORK/srv" "$REMOTE"
   : >"$CALLS"; chmod 755 "$WORK/srv"
   printf 'DOMAIN=qual.test\nSITE_MODE=private\nOWNER_IP=198.51.100.23\n' >"$I/caddy/.env"
   printf '#!/usr/bin/env bash\necho "verify $*" >>"$CALLS"\nexit "${T_VERIFY_RC-0}"\n' >"$I/server/verify.sh"

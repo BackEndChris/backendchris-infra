@@ -131,7 +131,7 @@ summary() {
   awk -F, '
     $1=="host" { n++; if ($3+0>l) l=$3+0; if ($4+0>m) m=$4+0; if ($6+0>s) s=$6+0; st=$7
                  if (mina=="" || $9+0<mina) mina=$9+0; if ($8+0>du) du=$8+0 }
-    $1=="ctr" { v=$5; split(v,a," "); x=a[1]; u=x; gsub(/[0-9.]/,"",u); gsub(/[A-Za-z]/,"",x)
+    $1=="ctr" { v=$5; split(v,a," "); x=a[1]; u=x; gsub(/[0-9.]/,"",u); gsub(/[A-Za-z]/,"",x); x+=0
                 if (u=="GiB") x*=1024; else if (u=="KiB") x/=1024; else if (u=="B") x/=1048576
                 if (x>cm[$3]) cm[$3]=x; c=$4; gsub("%","",c); if (c+0>cc[$3]) cc[$3]=c+0 }
     END { printf "samples: %d\npeak load (1 min): %.2f\npeak memory used: %d MB\npeak swap used: %d of %d MB\npeak disk used: %d MB, lowest free: %d MB\n", n, l, m, s, st, du, mina
