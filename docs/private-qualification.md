@@ -89,22 +89,17 @@ Command line, verification on: `curl.exe --ssl-revoke-best-effort --cacert root.
 | 3 | Read your address (as in "If your public IP address changes", step 1) | You |
 | 4 | Narrow the three firewall rules. **Before Caddy ever starts** | You |
 | 5 | `sudo -H git -C /srv/infra fetch`, then `sudo -H git -C /srv/infra checkout --detach <reviewed commit>` | You |
-| 6 | Fictional pages and Caddy (below) | You |
-| 7 | `sudo -H bash /srv/infra/server/verify.sh backendchris.dev --private`; export the certificate | You |
+| 6–7 | One command: `qualify-private.sh` (below) does pages, `.env`, validate, start, `verify.sh --private` and certificate export | You (password) |
 | 8 | Fetch the certificate, create the profile, compare fingerprints, owner checks | Claude |
 | 9 | Import the certificate, look at the pages; phone check | You |
 | 10 | `sudo reboot`, then step 7's check and the phone check again | You |
 | 11 | Repeat the owner checks, record all results in `docs/phase-0.md` | Claude |
 
-Step 6, Remote Ubuntu (downloads the pinned Caddy image):
+Step 6, Remote Ubuntu. `server/qualify-private.sh` is reviewed, root-owned and tested (`server/tests/test_qualify_private.sh`). It runs only if the checkout is exactly the approved commit and clean, the address is a single public IPv4, ports 80/443 are free, and it stops at the first failure. It also works for an IP change (pass the new address). It never touches DNS or the firewall.
 ```bash
-sudo -H bash /srv/infra/server/render-legal.sh --private-test
-cd /srv/infra/caddy
-sudo install -m 600 .env.example .env
-sudo nano .env      # SITE_MODE=private and your OWNER_IP
-sudo -H docker compose run --rm caddy caddy validate --config /etc/caddy/Caddyfile
-sudo -H docker compose up -d
+sudo -H bash /srv/infra/server/qualify-private.sh --owner-ip <YOUR_IPV4> --commit <FULL_SHA>
 ```
+The final line must say `PRIVATE QUALIFICATION STEP 6/7 COMPLETE`. The certificate (public part only) is left in the invoking user's home as `bc-qual-root.crt`; Claude fetches it over SSH.
 
 ## Server acceptance
 | # | Check | Pass when | Who |
