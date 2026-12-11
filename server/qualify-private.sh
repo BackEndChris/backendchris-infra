@@ -11,7 +11,7 @@
 #   2. renders the fictional legal pages (never the real ones)
 #   3. writes caddy/.env for SITE_MODE=private with OWNER_IP (mode 600)
 #   4. validates the Caddyfile and starts Caddy
-#   5. waits until Caddy is running, then runs verify.sh --private
+#   5. waits until Caddy is running and healthy, then runs verify.sh --private
 #   6. copies Caddy's local root certificate (public part only) to the
 #      invoking user's home as bc-qual-root.crt, for the browser profile
 # It never opens a port to anyone but OWNER_IP, never touches DNS or the
@@ -19,12 +19,13 @@
 # verify.sh passed. Safe to run again (for example after an IP change).
 #
 # Overrides for tests (server/tests/test_qualify_private.sh): INFRA_DIR,
-# QUAL_SKIP_ROOT=1, QUAL_WAIT (seconds, default 90), QUAL_CERT_HOME.
+# QUAL_SKIP_ROOT=1, QUAL_WAIT (seconds, default 90), QUAL_HEALTH_WAIT (default 120), QUAL_CERT_HOME.
 set -uo pipefail
 umask 077
 
 INFRA_DIR="${INFRA_DIR:-/srv/infra}"
 WAIT="${QUAL_WAIT:-90}"
+HEALTH_WAIT="${QUAL_HEALTH_WAIT:-120}"
 OWNER_IP=""
 COMMIT=""
 
@@ -108,7 +109,19 @@ fi
 sleep 5
 docker compose ps --status running --services 2>/dev/null | grep -qx caddy \
   || { docker compose logs --tail 40 caddy 2>&1 | sed 's/^/  | /'; die "Caddy stopped after starting"; }
-echo "Caddy is running"
+echo "Caddy is running; waiting for its health check (the first one runs after about 30 s)"
+cid="$(docker compose ps -q caddy 2>/dev/null)"
+health=""
+for _ in $(seq 1 "$HEALTH_WAIT"); do
+  health="$(docker inspect -f '{{.State.Health.Status}}' "$cid" 2>/dev/null)" || health=""
+  case "$health" in healthy | unhealthy) break ;; esac
+  sleep 1
+done
+if [ "$health" != healthy ]; then
+  docker compose logs --tail 40 caddy 2>&1 | sed 's/^/  | /'
+  die "Caddy is not healthy (status: ${health:-unknown})"
+fi
+echo "Caddy is healthy"
 
 step "Server checks (verify.sh --private)"
 rc=0

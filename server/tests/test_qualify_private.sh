@@ -20,12 +20,13 @@ stub id      'echo "${T_UID-0}"'
 stub openssl 'echo "sha256 Fingerprint=AA:BB"'
 stub ss      'printf "%s" "${T_SS-}"'
 stub docker  '
+[ "$1" = inspect ] && { echo "${T_HEALTH-healthy}"; exit 0; }
 echo "docker $*" >>"$CALLS"
 [ "$1" = compose ] || exit 1
 shift
 case "$1" in
   version) exit "${T_NOCOMPOSE-0}" ;;
-  ps) [ -e "$RUNNING" ] && echo caddy; exit 0 ;;
+  ps) if [ "$2" = -q ]; then echo cid123; else [ -e "$RUNNING" ] && echo caddy; fi; exit 0 ;;
   run) exit "${T_VALIDATE_RC-0}" ;;
   up) [ "${T_NOSTART-0}" = 1 ] || : >"$RUNNING"; exit "${T_UP_RC-0}" ;;
   logs) echo "gate says no"; exit 0 ;;
@@ -46,9 +47,9 @@ fresh() {
   GOOD="$(git -C "$I" rev-parse HEAD)"
   T_CERT=$'-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----'
   export CALLS RUNNING T_CERT
-  unset T_SS T_NOCOMPOSE T_VALIDATE_RC T_NOSTART T_UP_RC T_RENDER_RC T_VERIFY_RC
+  unset T_HEALTH T_SS T_NOCOMPOSE T_VALIDATE_RC T_NOSTART T_UP_RC T_RENDER_RC T_VERIFY_RC
 }
-run() { INFRA_DIR="$I" QUAL_SKIP_ROOT=1 QUAL_WAIT=2 QUAL_CERT_HOME="$H" PATH="$STUBS:$PATH" bash "$SCRIPT" "$@"; }
+run() { INFRA_DIR="$I" QUAL_SKIP_ROOT=1 QUAL_WAIT=2 QUAL_HEALTH_WAIT=2 QUAL_CERT_HOME="$H" PATH="$STUBS:$PATH" bash "$SCRIPT" "$@"; }
 good() { run --owner-ip 198.51.100.23 --commit "$GOOD"; }
 exit_is() { local want="$1" rc=0; shift; "$@" >/dev/null 2>&1 || rc=$?; [ "$rc" = "$want" ]; }
 called() { grep -q "$1" "$CALLS"; }
@@ -106,6 +107,12 @@ fresh; T_NOSTART=1; export T_NOSTART
 t "caddy that never runs stops"                   exit_is 1 good
 t "  and verify.sh did not run"                   bash -c "! grep -q '^verify' '$CALLS'"
 t "  and the log was shown"                       grep -q 'compose logs' "$CALLS"
+fresh; T_HEALTH=starting; export T_HEALTH
+t "caddy that never turns healthy stops"          exit_is 1 good
+t "  and verify.sh did not run"                   bash -c "! grep -q '^verify' '$CALLS'"
+fresh; T_HEALTH=unhealthy; export T_HEALTH
+t "an unhealthy caddy stops"                      exit_is 1 good
+t "  and the log was shown"                       grep -q 'compose logs' "$CALLS"
 fresh; T_VERIFY_RC=3; export T_VERIFY_RC
 t "a failing verify.sh fails the run"             exit_is 3 good
 t "  but the certificate is still exported"       test -f "$H/bc-qual-root.crt"
@@ -114,7 +121,7 @@ t "an export that holds a key is refused"         exit_is 1 good
 t "  and no file is left"                         bash -c "[ -z \"\$(ls -A '$H')\" ]"
 fresh; T_CERT="not a cert"; export T_CERT
 t "an export that is no certificate is refused"   exit_is 1 good
-fresh; t "no home to export to fails"             exit_is 1 env INFRA_DIR="$I" QUAL_SKIP_ROOT=1 QUAL_WAIT=2 QUAL_CERT_HOME="$WORK/nohome" PATH="$STUBS:$PATH" bash "$SCRIPT" --owner-ip 198.51.100.23 --commit "$GOOD"
+fresh; t "no home to export to fails"             exit_is 1 env INFRA_DIR="$I" QUAL_SKIP_ROOT=1 QUAL_WAIT=2 QUAL_HEALTH_WAIT=2 QUAL_CERT_HOME="$WORK/nohome" PATH="$STUBS:$PATH" bash "$SCRIPT" --owner-ip 198.51.100.23 --commit "$GOOD"
 fresh; t "refuses to run without root"            exit_is 1 env T_UID=1000 INFRA_DIR="$I" QUAL_CERT_HOME="$H" PATH="$STUBS:$PATH" bash "$SCRIPT" --owner-ip 198.51.100.23 --commit "$GOOD"
 
 echo

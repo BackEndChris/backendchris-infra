@@ -102,6 +102,8 @@ sudo -H bash /srv/infra/server/qualify-private.sh --owner-ip <YOUR_IPV4> --commi
 The final line must say `PRIVATE QUALIFICATION STEP 6/7 COMPLETE`. The certificate (public part only) is left in the invoking user's home as `bc-qual-root.crt`; Claude fetches it over SSH.
 
 ## Server acceptance
+After any start or reboot, wait about a minute before `verify.sh`: Caddy's first health check runs 30 s after start, and until then "caddy container healthy" fails (seen live on 2026-12-11, 5 s after start).
+
 | # | Check | Pass when | Who |
 | --- | --- | --- | --- |
 | 1 | Public DNS | No A or AAAA record for the domain or `www` | Claude |
