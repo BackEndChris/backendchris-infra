@@ -17,7 +17,7 @@ This is the PRD's roadmap phase 1 ("Server"); see the numbering table in `README
 | 0.3 | Create the server and cloud firewall | Paid, **needs approval** | You | **Done** (closed 2026-12-10) |
 | 0.4 | Harden the server (SSH, updates, admin user) | Free | You, guided | **Done** (closed 2026-12-10) |
 | 0.5 | Clone this repo as root, install Docker, apply settings | Free | You, guided | **Done** (closed 2026-12-10; 15-day retention check pending) |
-| 0.6 | DNS records and Caddy serving the placeholder over HTTPS | Free | You, guided | Repository work done; public activation **deferred** until after private qualification |
+| 0.6 | DNS records and Caddy serving the placeholder over HTTPS | Free | You, guided | Repository work done; **private qualification passed 2026-12-11** (results below); public activation **deferred** |
 | 0.7 | Uptime monitoring with email alerts | Free account, **needs approval** | You | **Deferred**: after public activation |
 | 0.8 | Run `verify.sh`, outside checks, and close the phase | Free | Both | Waiting on 0.3 to 0.7 |
 
@@ -333,6 +333,29 @@ If anything is wrong: `runbooks/PUBLIC_ROLLBACK.md`.
 - [ ] DNS has A records only: `dig +short AAAA backendchris.dev` and `dig +short AAAA www.backendchris.dev` print nothing (IPv4-only v1, ADR 0004).
 - [ ] `http://backendchris.dev` and `https://www.backendchris.dev` both redirect to `https://backendchris.dev`.
 - [ ] **Persistence test:** `docker compose down && docker compose up -d` in `caddy/` brings the site back **without** requesting a new certificate (the logs show no new "certificate obtained" line). This proves the certificates live in the volume.
+
+**0.6 private qualification results (2026-12-11, `docs/private-qualification.md`)**
+
+Run on the real server with the real firewall; no public DNS record exists and the public site was never reachable. Fictional `PRIVATE-TEST` pages only.
+
+- [x] Firewall: TCP 80, TCP 443 and UDP 443 narrowed to the owner's address as `/32` before Caddy started; SSH and ICMP unchanged (reported by you from the Hetzner console).
+- [x] Step 5, checkout: `/srv/infra` set to the reviewed commit by `sudo` (root-owned, detached). It is at `f16c22a`; the repository is now at `1667b0a` (health wait in `qualify-private.sh`, nothing in Caddy or `verify.sh` changed). Update the server's checkout before the next privileged run.
+- [x] Step 6, `qualify-private.sh` (one reviewed, root-owned script, 72 stubbed tests, CI green): pages, `.env` (mode 600, `SITE_MODE=private`), validate, start. First run ended with one failure: **"caddy container healthy"**. Cause: `verify.sh` ran 5 s after start and the first health check runs after 30 s (no defect). Confirmed by a rerun; fixed in `1667b0a` (the script waits for healthy). Not a configuration defect.
+- [x] `verify.sh --private`: **0 failures** before and after the reboot (SSH hardening, sudo-only Docker, root-owned `/srv/infra`, pinned Caddy with `no-new-privileges` and `NET_BIND_SERVICE` only, admin API on loopback, private mode for one address, fictional pages, only 22/80/443 listening, none on IPv6, no public DNS, a non-owner dropped). Run by you.
+- [x] Certificate: SHA-256 fingerprint `38:AE:FE:56:3A:25:E4:1F:00:CA:BE:45:A7:46:E0:44:61:46:29:B9:0A:06:2B:AD:FF:36:B2:EC:B0:65:90:7A` identical in the script output, on the server and on the copy in the Firefox profile; the file has no private key. Imported into one dedicated Firefox profile only (websites only), not into Windows or other browsers.
+- [x] Owner access with certificate verification on (curl and Firefox): `/` 200 neutral placeholder; `/impressum` and `/datenschutz` 200 with `PRIVATE-TEST` content, no real personal data; unknown path 404; `www` 301 to the apex; HTTP 301 to HTTPS; HSTS, `nosniff` and frame-deny headers present; `check-cert.sh` PASS for both names (Caddy's internal leaf certificates live about 12 h and renew themselves); without the private CA the connection fails; `https://<server IP>/` is dropped.
+- [x] **Access restriction:** HTTP and HTTPS to the server IP from a phone on mobile data (Wi-Fi off) failed to load, before and after the reboot (you).
+- [x] **Reboot persistence:** new boot ID (`e86eca7b…` to `51d5bbc0…`); Caddy came back by itself in private mode; same private CA (the profile still trusted it); same listeners; firewall restriction still effective from outside; owner checks repeated and passed.
+- [x] SSH hardening and sudo-only Docker preserved: after the reboot, `deploy` is refused by Docker and `sudo` asks for a password; `deploy` is not in the docker group; root and password SSH logins are refused (public key only).
+- [x] DNS unchanged: no A or AAAA record for `backendchris.dev` or `www`.
+- Not covered, still required before public release: public DNS; Let's Encrypt certificate and its persistence across `down`/`up`; HTTP/3 and `SITE_MODE=public` checks from outside; external uptime monitoring and the alert test (0.7); real Impressum and Datenschutzerklärung (address, contact email, imprint decision, Hetzner AVV); a final legal check; IPv6 decision unchanged (ADR 0004).
+
+**Open items after this qualification**
+1. The residential address is dynamic: if it changes, the site becomes unreachable to you until both firewall rules and `OWNER_IP` are updated (SSH is unaffected). Procedure: `docs/private-qualification.md`.
+2. The server's checkout lags the repository by one commit (see above).
+3. `fail2ban` is not installed; not part of the approved plan, SSH is key-only, so noted only.
+4. The Firefox profile `%USERPROFILE%\bc-qual-firefox` and the server file `~/bc-qual-root.crt` hold only the public CA certificate. Delete the profile when private qualification ends (removal procedure in `docs/private-qualification.md`).
+5. 15-day log retention check due on or after 2026-12-26.
 
 **0.7 Monitoring**
 - [ ] An HTTPS monitor checks `https://backendchris.dev` every 5 minutes.

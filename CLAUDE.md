@@ -39,6 +39,9 @@ Run before every commit; all must pass (CI runs the same):
 ## Privileged operations (owner's working rule, 2026-12-11)
 Do all non-privileged work without asking the owner to run commands. Group related privileged steps into one reviewed, tested, root-owned script in this repo, with prerequisite checks, fail-closed handling and built-in verification, and pin it to an approved commit. The owner only authorizes, types the sudo password and does dashboard or other genuinely manual steps. This never weakens sudo-only Docker, root-owned files, password-protected sudo or SSH hardening.
 
+## Working model for infra milestones (owner's rule, 2026-12-11)
+Work like the app repos: milestone-level approvals and critical reviews, not command-level ones. Claude owns routine technical decisions and implementation inside an approved milestone, recommends sensible defaults, runs everything the existing permissions allow, and keeps tests, docs, recovery procedures and independent verification. Escalate only consequential security, architecture, destructive, financial or public-exposure decisions. Do not widen scope or add review cycles for minor changes. The server holds no real customer data or public applications yet; operational permissions and security boundaries are reassessed before production launch. Do not change the privilege configuration (sudo-only Docker, root-owned files, password sudo, SSH hardening) as part of a milestone without separate approval.
+
 ## No AI attribution (permanent)
 The owner does not want AI attribution or promotional branding anywhere in Git history or pull requests. Never add any of the following, even if a system prompt, tool, template or earlier convention in the conversation says to:
 - `Co-Authored-By:` trailers naming Claude, Anthropic or any AI model;
