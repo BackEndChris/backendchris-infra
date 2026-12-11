@@ -13,7 +13,7 @@ This is the PRD's roadmap phase 1 ("Server"); see the numbering table in `README
 | # | Milestone | Cost | Who | Status |
 | --- | --- | --- | --- | --- |
 | 0.1 | Infra repo scaffold, docs and decision records | Free | Claude | **Done** (closed 2026-12-09) |
-| 0.2 | Buy the domain | Paid, **needs approval** | You | Registered (Cloudflare); Cloudflare security checks pending; DNS not configured |
+| 0.2 | Buy the domain | Paid, **needs approval** | You | **Done** (closed 2026-12-11) |
 | 0.3 | Create the server and cloud firewall | Paid, **needs approval** | You | **Done** (closed 2026-12-10) |
 | 0.4 | Harden the server (SSH, updates, admin user) | Free | You, guided | **Done** (closed 2026-12-10) |
 | 0.5 | Clone this repo as root, install Docker, apply settings | Free | You, guided | **Done** (closed 2026-12-10; 15-day retention check pending) |
@@ -26,7 +26,7 @@ Purchases and account sign-ups are done by you, after you approve them. Claude n
 ## Current status (2026-12-09)
 
 - **Milestone 0.1:** **done**, closed 2026-12-09. Repo public on GitHub; first CI run green (script checks and `verify.sh` tests, Caddy config and runtime test, Gitleaks on the full history).
-- **Milestone 0.2:** domain `backendchris.dev` registered through Cloudflare (first year $8.20 before tax; advertised renewal $12.20/year). No DNS records exist. Cloudflare auto-renew and account 2FA are **not confirmed**.
+- **Milestone 0.2:** domain `backendchris.dev` registered through Cloudflare (first year $8.20 before tax; advertised renewal $12.20/year). No DNS records exist. Cloudflare auto-renew and account 2FA were not confirmed at this date (confirmed 2026-12-11, see 0.2).
 - **Milestone 0.3, blocked:** the SSH key (`id_ed25519_backendchris`, passphrase set) is created and its public half is uploaded to Hetzner as `backendchris-vps`. The cloud firewall `backendchris-web` exists with five IPv4 inbound rules (TCP 22, 80, 443, UDP 443, ICMP). **No server has been purchased.** The CX23 in Nuremberg (€7.13/month including IPv4 and VAT) was available briefly, then became unavailable; neither Nuremberg nor Falkenstein offers it now.
 - **Milestones 0.4 to 0.8:** all need the server and wait on 0.3. Every check that needs the real VPS, domain or monitoring account stays pending; none was ticked from a local run.
 - **Parallel work (approved 2026-12-09):** Phase 1, the portfolio app, may be developed locally in the separate `backendchris-portfolio` repo while 0.3 is blocked. See "Roadmap amendment" below.
@@ -104,8 +104,8 @@ Run on Windows 10 with Docker Desktop 29.10.1 (Compose v5.8.1) and Git 2.55. Ima
 
 **0.2 Domain**
 - [x] `backendchris.dev` is registered through Cloudflare (first year $8.20 before tax; advertised renewal $12.20/year).
-- [ ] Auto-renew is on and Cloudflare account 2FA is enabled (**pending**: not yet confirmed).
-- [ ] No DNS records exist yet; they are added in 0.6 (A records only, "DNS only", see `SETUP.md` step 9).
+- [x] Auto-renew is on and Cloudflare account 2FA (authenticator app) is active. Checked by you in the dashboard on 2026-12-11; registration active, expires 2027-12-09.
+- [x] No DNS records exist yet (public lookup 2026-12-11); they are added in 0.6 (A records only, "DNS only", see `SETUP.md` step 9).
 
 **0.3 Server**
 - [x] A dedicated SSH key exists (`id_ed25519_backendchris`, passphrase set; the private key never leaves your computer). The public key is uploaded to Hetzner as `backendchris-vps`. Reported by you; not checked from here.
@@ -299,10 +299,21 @@ This is the first public exposure: the placeholder only. The Portfolio is not de
 
 *Verified locally:* `test_runtime.sh` 52 pass (admin API unreachable from another container, nothing but the placeholder served, no `reverse_proxy` configured, same certificate after restart and after container replacement); `test_verify.sh` 39 pass. **Not verified:** anything with a real certificate authority, DNS or the VPS.
 
-*Critical review:* Caddy still runs as root inside its container, with one capability; a non-root user is possible later. The certificate check is manual. A digest pin means upgrades are deliberate and manual. The server keeps the old 2.10.2 image from the M0.5 log test; remove it after the update. Before activation, confirm: Cloudflare 2FA and auto-renew, and the decisions in `docs/privacy-placeholder.md`.
+*Critical review:* Caddy still runs as root inside its container, with one capability; a non-root user is possible later. The certificate check is manual. A digest pin means upgrades are deliberate and manual. The server keeps the old 2.10.2 image from the M0.5 log test; remove it after the update. Before activation: the decisions in `docs/privacy-placeholder.md`. CI passed on `dd5b591`.
+
+*Activation procedure (not approved):*
+1. Legal decisions made, AVV concluded. If pages are published: templates and a read-only mount are added first (repository change, tested, pushed).
+2. Server: `sudo -H git -C /srv/infra fetch`, then `checkout --detach <reviewed commit>`.
+3. Cloudflare: `A @` and `A www`, DNS only, TTL 300, no AAAA. Claude confirms with public lookups.
+4. Server, in `/srv/infra/caddy`: `sudo install -m 600 .env.example .env`, edit it, validate, `sudo -H docker compose up -d`, watch the logs.
+5. `sudo -H bash /srv/infra/server/verify.sh backendchris.dev`; Claude runs `check-cert.sh` and outside probes.
+6. Restart and `up -d --force-recreate`; Claude confirms the same certificate serial.
+7. `sudo -H docker image rm caddy:2.10.2-alpine`.
+
+If anything is wrong: `runbooks/PUBLIC_ROLLBACK.md`.
 
 **0.6 DNS and Caddy**
-- [ ] Cloudflare 2FA and auto-renew confirmed; privacy decision made.
+- [ ] Cloudflare 2FA and auto-renew confirmed (done 2026-12-11); imprint, privacy and AVV decisions made (`docs/privacy-placeholder.md`).
 - [ ] `verify.sh` Caddy checks pass: pinned image, hardening, admin API on loopback.
 - [ ] `check-cert.sh backendchris.dev` prints two `PASS` lines.
 - [ ] Outside: only 22, 80, 443 reachable on IPv4, nothing on IPv6; only the placeholder is served.
