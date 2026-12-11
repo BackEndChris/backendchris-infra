@@ -45,6 +45,17 @@ t "and leaves the old pages untouched"            cmp -s "$WORK/before" "$B/publ
 fill; printf 'NAME=$(touch %s/ran)\n' "$WORK" >>"$B/identity.env"
 t "a command in a value is not executed"          run
 t "nothing ran"                                   test ! -e "$WORK/ran"
+# Fictional pages for private qualification.
+run_test() { LEGAL_BASE="$B" bash "$RENDER" --private-test; }
+fresh; t "private test needs no details"          run_test
+t "pages are marked PRIVATE-TEST"                 bash -c "grep -q 'PRIVATE-TEST NAME' '$B/public/impressum.html' && grep -q PRIVATE-TEST '$B/public/datenschutz.html'"
+t "no identity.env is created"                    test ! -e "$B/identity.env"
+fill; cp "$B/identity.env" "$WORK/identity"
+t "private test ignores real details"             run_test
+t "and no real value reaches the page"            bash -c "! grep -q Beispiel '$B/public/impressum.html'"
+t "and the details file is untouched"             cmp -s "$WORK/identity" "$B/identity.env"
+bad_option() { LEGAL_BASE="$B" bash "$RENDER" --private; }
+t "unknown option is refused"                     exit_is 1 bad_option
 # The templates in Git must hold placeholders only.
 t "templates take name and address from placeholders" grep -qF '<p>{{NAME}}<br>{{STREET}}<br>{{POSTCODE_CITY}}<br>{{COUNTRY}}</p>' "$HERE/../../legal/impressum.html.template"
 t "the example file holds no values"              bash -c "! grep -qE '^[A-Z_]+=.' '$HERE/../../legal/identity.env.example'"

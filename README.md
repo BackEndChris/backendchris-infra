@@ -33,6 +33,7 @@ CI (`.github/workflows/ci.yml`) runs on every push and pull request. Nothing in 
 
 | Test | What it checks | Run locally |
 | --- | --- | --- |
+| `server/tests/test_render_legal.sh` | Legal pages are built from private details or fictional test values, fail-closed, without printing them | `bash server/tests/test_render_legal.sh` (Linux) |
 | `server/tests/test_verify.sh` | Every `verify.sh` check passes on a healthy server and fails (never passes) on each kind of problem, using stubbed commands | `bash server/tests/test_verify.sh` (Linux) |
 | `caddy/tests/test_runtime.sh` | The real Caddy stack with `DOMAIN=localhost`: health, reserved address under any start order, limits, IPv4-only ports, headers, redirects, certificate persistence | `bash caddy/tests/test_runtime.sh` (needs Docker, ports 80/443 free) |
 | Caddyfile validation | `caddy validate` with the production values from `caddy/.env.example` | see `ci.yml` |
@@ -59,6 +60,6 @@ This repo numbers the phases from 0. The PRD's roadmap numbers the same six phas
 
 ## Where to start
 
-1. `docs/phase-0.md`: the current phase, its milestones and acceptance criteria
+1. `docs/roadmap.md` and `docs/phase-0.md`: the order of work, milestones and acceptance criteria
 2. `docs/concepts.md`: plain explanations of the infrastructure ideas used here
 3. `server/SETUP.md`: building the server from nothing

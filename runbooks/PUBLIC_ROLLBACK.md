@@ -7,6 +7,8 @@ State before first activation: no A, AAAA, CAA, MX or TXT records; no Caddy cont
 2. **On the server:** `cd /srv/infra/caddy && sudo -H docker compose down`. Never add `-v`: it deletes the certificates and their keys.
 3. **DNS:** in Cloudflare, delete the `A @` and `A www` records. With TTL 300 most resolvers forget them within minutes.
 
+To keep it running for yourself only: set `SITE_MODE=private` and `OWNER_IP` in `caddy/.env`, then `sudo -H docker compose up -d --force-recreate` (certificates change to Caddy's private ones).
+
 ## A bad configuration change
 Validate before reloading (`server/SETUP.md` step 10). To go back to an earlier reviewed commit:
 

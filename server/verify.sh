@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Checks that the server matches server/SETUP.md.
-# Usage (on the server): sudo bash /srv/infra/server/verify.sh backendchris.dev
+# Usage (on the server): sudo bash /srv/infra/server/verify.sh backendchris.dev [--private]
+# --private is for private qualification: no public DNS, owner-only access,
+# fictional legal pages. It does not replace the public checks.
 # Every line should print PASS. Exit code is the number of failures.
 #
 # Every check is fail-closed: if a command is missing, errors or returns
@@ -13,6 +15,12 @@
 set -u
 
 DOMAIN="${1:-}"
+MODE=public
+case "${2:-}" in
+  "") ;;
+  --private) MODE=private ;;
+  *) echo "unknown option $2" >&2; exit 1 ;;
+esac
 INFRA_DIR="${INFRA_DIR:-/srv/infra}"
 ETC_DIR="${ETC_DIR:-/etc}"
 TRUST_UID="${TRUST_UID:-0}"
@@ -104,6 +112,19 @@ check "caddy admin API listens on loopback only" bash -c \
   "n=\"\$(docker exec $CADDY_CONTAINER netstat -ltn)\" || exit 1; a=\"\$(awk '\$4 ~ /:2019\$/ {print \$4}' <<<\"\$n\")\"
    [ -n \"\$a\" ] && ! grep -qvE '^(127\\.0\\.0\\.1|::1):2019\$' <<<\"\$a\""
 
+echo "== Access mode ($MODE)"
+CADDY_ENV="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $CADDY_CONTAINER 2>/dev/null)" || CADDY_ENV=""
+export CADDY_ENV
+if [ "$MODE" = private ]; then
+  check "caddy is in private mode for exactly one address" bash -c '
+    [ -n "$CADDY_ENV" ] || exit 1
+    m="$(grep "^SITE_MODE=" <<<"$CADDY_ENV")"; [ -z "$m" ] || [ "$m" = SITE_MODE=private ] || exit 1
+    ip="$(grep "^OWNER_IP=" <<<"$CADDY_ENV")"; ip="${ip#OWNER_IP=}"
+    grep -qE "^([0-9]{1,3}\.){3}[0-9]{1,3}$" <<<"$ip" && [ "$ip" != 0.0.0.0 ]'
+else
+  check "caddy is in public mode" grep -qx 'SITE_MODE=public' <<<"$CADDY_ENV"
+fi
+
 echo "== Secrets"
 ENV_FILE="$INFRA_DIR/caddy/.env"
 check "caddy/.env exists"             test -f "$ENV_FILE"
@@ -115,9 +136,15 @@ check "no .env tracked by git" bash -c \
   "files=\"\$(git -C '$INFRA_DIR' ls-files)\" || exit 1; ! grep -qE '(^|/)\.env$' <<<\"\$files\""
 
 echo "== Legal pages"
+# identity.env is not needed for private qualification, which uses fictional pages.
 check "legal folder and details are private to root" bash -c \
-  "d=\"\$(stat -c '%u %a' '$LEGAL_BASE')\" || exit 1; f=\"\$(stat -c '%u %a' '$LEGAL_BASE/identity.env')\" || exit 1
-   [ \"\$d\" = '$TRUST_UID 700' ] && [ \"\$f\" = '$TRUST_UID 600' ]"
+  "d=\"\$(stat -c '%u %a' '$LEGAL_BASE')\" || exit 1; [ \"\$d\" = '$TRUST_UID 700' ] || exit 1
+   [ '$MODE' = private ] && [ ! -e '$LEGAL_BASE/identity.env' ] && exit 0
+   f=\"\$(stat -c '%u %a' '$LEGAL_BASE/identity.env')\" || exit 1; [ \"\$f\" = '$TRUST_UID 600' ]"
+# Fictional pages in private qualification, real ones in public: never mixed up.
+if [ "$MODE" = private ]; then want=0 desc="fictional (PRIVATE-TEST)"; else want=1 desc="not the fictional test pages"; fi
+check "legal pages are $desc" bash -c \
+  "for p in impressum datenschutz; do grep -q PRIVATE-TEST '$LEGAL_BASE/public/'\$p.html; [ \$? -eq $want ] || exit 1; done"
 check "legal pages rendered with no placeholder" bash -c \
   "for p in impressum datenschutz; do f='$LEGAL_BASE/public/'\$p.html; [ -s \"\$f\" ] || exit 1; grep -q '{{' \"\$f\"; [ \$? -eq 1 ] || exit 1; done"
 
@@ -141,26 +168,40 @@ else
 fi
 
 echo "== DNS"
-# No AAAA record until IPv6 client identification has been verified
-# (docs/decisions/0004, amendment).
-if command -v dig >/dev/null 2>&1; then
+if ! command -v dig >/dev/null 2>&1; then
+  fail "dig not installed (sudo apt install -y bind9-dnsutils)"
+elif [ "$MODE" = private ]; then
+  check "no public A or AAAA record for $DOMAIN or www.$DOMAIN" bash -c \
+    "for n in '$DOMAIN' 'www.$DOMAIN'; do for t in A AAAA; do r=\"\$(dig +short \$t \$n)\" || exit 1; [ -z \"\$r\" ] || exit 1; done; done"
+else
+  # No AAAA record until IPv6 client identification has been verified
+  # (docs/decisions/0004, amendment).
   check "an A record exists for $DOMAIN" bash -c \
     "a=\"\$(dig +short A '$DOMAIN')\" || exit 1; [ -n \"\$a\" ]"
   check "no AAAA record for $DOMAIN or www.$DOMAIN (IPv4-only v1)" bash -c \
     "a=\"\$(dig +short AAAA '$DOMAIN')\" || exit 1; w=\"\$(dig +short AAAA 'www.$DOMAIN')\" || exit 1; [ -z \"\$a\$w\" ]"
-else
-  fail "dig not installed (sudo apt install -y bind9-dnsutils)"
 fi
 
 echo "== HTTPS"
-check "https://$DOMAIN answers 200"           bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' https://$DOMAIN)\" = 200 ]"
-for page in impressum datenschutz; do
-  check "https://$DOMAIN/$page answers 200"   bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' https://$DOMAIN/$page)\" = 200 ]"
-done
-check "http redirects to https"               bash -c "curl -sI http://$DOMAIN | grep -qi '^location: https://$DOMAIN'"
-check "www redirects to main domain"          bash -c "curl -sI https://www.$DOMAIN | grep -qi '^location: https://$DOMAIN'"
-check "HSTS header present"                   bash -c "curl -sI https://$DOMAIN | grep -qi '^strict-transport-security'"
+if [ "$MODE" = private ]; then
+  # A request from this server does not come from OWNER_IP: Caddy must drop it
+  # without answering (curl 52 or 56). Anything else, including Caddy being down, fails.
+  check "caddy drops a client that is not the owner" bash -c \
+    "curl -sk --http1.1 --max-time 10 -o /dev/null --resolve '$DOMAIN:443:127.0.0.1' 'https://$DOMAIN/'; c=\$?; [ \$c -eq 52 ] || [ \$c -eq 56 ]"
+  echo "DEFERRED  public DNS, trusted certificate, redirects and headers from outside,"
+  echo "DEFERRED  uptime monitoring and legal verification: required before public release"
+else
+  check "https://$DOMAIN answers 200"           bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' https://$DOMAIN)\" = 200 ]"
+  for page in impressum datenschutz; do
+    check "https://$DOMAIN/$page answers 200"   bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' https://$DOMAIN/$page)\" = 200 ]"
+  done
+  check "http redirects to https"               bash -c "curl -sI http://$DOMAIN | grep -qi '^location: https://$DOMAIN'"
+  check "www redirects to main domain"          bash -c "curl -sI https://www.$DOMAIN | grep -qi '^location: https://$DOMAIN'"
+  check "HSTS header present"                   bash -c "curl -sI https://$DOMAIN | grep -qi '^strict-transport-security'"
+fi
 
 echo
-if [ "$FAILS" -eq 0 ]; then echo "All checks passed."; else echo "$FAILS check(s) failed."; fi
+if [ "$FAILS" -ne 0 ]; then echo "$FAILS check(s) failed."
+elif [ "$MODE" = private ]; then echo "All private qualification checks passed. This is NOT public activation."
+else echo "All checks passed."; fi
 exit "$FAILS"

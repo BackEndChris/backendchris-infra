@@ -2,7 +2,7 @@
 
 This repo's Phase 1 is the PRD's roadmap phase 2, which the portfolio repo calls its "Phase 1". It covers only the **infrastructure side**. The app is built and recorded in `backendchris-portfolio` (integration contract: its `docs/infra-handoff.md`, read at `f869a9f`).
 
-Starts after Phase 0 closes (a private qualification before that is proposed in `docs/private-qualification.md`, not approved). **No public launch** in this phase: the PRD gates it on the admin panel. Caddy keeps serving the placeholder.
+Revised 2026-12-11 (`docs/roadmap.md`): 1.1 to 1.4 may run in **private qualification** while Phase 0 is still open. **No public launch** in this phase: the PRD gates it on the admin panel.
 
 ## Milestones
 
@@ -14,14 +14,13 @@ Starts after Phase 0 closes (a private qualification before that is proposed in 
 | 1.4 | Backups, recovery and a restore from the off-server copy | Both | Restore works from a dump copied to your PC |
 | 1.5 | Close, and hand results to the portfolio conversation | Both | Server-dependent criteria recorded |
 
-## Temporary owner-only route (approved 2026-12-10)
-- A rule on `backendchris.dev`: requests from the owner's IPv4 reach `portfolio-app:8000`; everyone else gets the placeholder.
-- Fail-closed: with no address configured, it matches nobody. The address lives only in `caddy/.env` on the server, never in Git.
-- Non-sensitive placeholder content only.
-- **It is not authentication** and must never stand in for it, in particular for the future admin panel. Others behind the same shared (carrier-grade NAT) address could reach it.
-- Removed when 1.3 is done.
+## Temporary owner-only route (approved 2026-12-10, built 2026-12-11)
+- `SITE_MODE=private` with `FRONT=portfolio` in `caddy/.env`: requests from the owner's IPv4 reach `portfolio-app:8000`; **everyone else gets no response** (the earlier design showed them the placeholder; nothing is public now).
+- Fail-closed: details and limits in `docs/private-qualification.md`. The address lives only on the server.
+- Non-sensitive, fictional content only. **It is not authentication.**
+- There is no public Portfolio mode. Remove `FRONT` when 1.3 is done.
 
-Not yet written or tested.
+Tested locally with a stand-in app; not on the server.
 
 ## Disk space safeguard (approved 2026-12-10)
 A database restore loads a second copy next to the live one and keeps the old database until it is removed by hand.

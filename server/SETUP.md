@@ -167,6 +167,8 @@ The `pokemon` and `routewise` A records are added in Phase 4. Raise the TTL to 3
 
 ## 10. Start Caddy
 
+**Access mode.** `caddy/.env` starts as `SITE_MODE=private`: only `OWNER_IP` is answered, with private certificates (`docs/private-qualification.md`). The steps below are for **public** activation, which needs its own approval and `SITE_MODE=public`.
+
 **First, the legal pages** (`docs/privacy-placeholder.md`). Caddy will not start without them:
 
 ```bash
@@ -178,7 +180,7 @@ sudo -H bash /srv/infra/server/render-legal.sh
 ```bash
 cd /srv/infra/caddy
 sudo install -m 600 .env.example .env
-sudo nano .env                         # set DOMAIN and ACME_EMAIL
+sudo nano .env                         # set DOMAIN, ACME_EMAIL and SITE_MODE=public
 sudo -H docker compose run --rm caddy caddy validate --config /etc/caddy/Caddyfile
 sudo -H docker compose up -d
 sudo -H docker compose logs -f caddy      # watch for "certificate obtained successfully"

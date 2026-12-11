@@ -36,7 +36,7 @@ case "$1 $2" in
   exec*) [ "${T_NETSTAT-}" = FAIL ] && exit 1; printf "%s\n" "$T_NETSTAT";;
   inspect*)
     [ "${T_NO_CADDY-}" = 1 ] && { echo "No such object" >&2; exit 1; }
-    case "$3" in *Config.Image*) echo "$T_IMAGE";; *SecurityOpt*) echo "$T_HARDENING";; *Health*) echo "$T_CADDY_HEALTH";; *Networks*) echo "$T_CADDY_IP";; esac;;
+    case "$3" in *Config.Env*) printf "%s\n" "$T_ENV";; *Config.Image*) echo "$T_IMAGE";; *SecurityOpt*) echo "$T_HARDENING";; *Health*) echo "$T_CADDY_HEALTH";; *Networks*) echo "$T_CADDY_IP";; esac;;
   *) exit 1;;
 esac'
 stub git         '[ "${T_GIT-}" = FAIL ] && { echo "fatal: detected dubious ownership" >&2; exit 128; }; printf "%s\n" "$T_GIT"'
@@ -44,6 +44,7 @@ stub ss          '[ "${T_SS-}" = FAIL ] && exit 1; printf "%s\n" "$T_SS"'
 stub curl '
 for a in "$@"; do last="$a"; done
 case "$*" in
+  *--resolve*) exit "$T_DROP_RC";;
   *"%{http_code}"*) case "$*" in */impressum|*/datenschutz) printf "%s" "$T_LEGAL_CODE";; *) printf "%s" "$T_HTTP_CODE";; esac;;
   *"-sI http://"*)  printf "HTTP/1.1 308 Permanent Redirect\r\nLocation: https://%s/\r\n" "$T_DOMAIN";;
   *"-sI https://www."*) printf "HTTP/2 301\r\nlocation: https://%s/\r\n" "$T_DOMAIN";;
@@ -64,6 +65,8 @@ tcp LISTEN 0 4096 0.0.0.0:80 0.0.0.0:*
 tcp LISTEN 0 4096 0.0.0.0:443 0.0.0.0:*'
 good_env() {
   export T_DOMAIN=example.test
+  MODE_ARG=''
+  export T_ENV=$'SITE_MODE=public\nDOMAIN=example.test' T_DROP_RC=52
   export T_SSHD=$'permitrootlogin no\npasswordauthentication no\nkbdinteractiveauthentication no'
   export T_SYSTEMCTL_FAIL='' T_TZ=Etc/UTC T_NO_NETWORK=0 T_NO_VOLUME=0 T_NO_CADDY=0
   export T_APT=$'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";'
@@ -92,7 +95,7 @@ good_env() {
 }
 
 PASSED=0; FAILED=0
-run_verify() { INFRA_DIR="$INFRA" ETC_DIR="$ETC" TRUST_UID="$(command id -u)" LEGAL_BASE="$LEGAL" PATH="$STUBS:$PATH" bash "$VERIFY" "$T_DOMAIN" 2>&1; }
+run_verify() { INFRA_DIR="$INFRA" ETC_DIR="$ETC" TRUST_UID="$(command id -u)" LEGAL_BASE="$LEGAL" PATH="$STUBS:$PATH" bash "$VERIFY" "$T_DOMAIN" $MODE_ARG 2>&1; }
 # case "<name>" "<expected FAIL line, or empty for none>" <expected exit code>
 case_() {
   local name="$1" expect="$2" code="$3" out rc
@@ -113,7 +116,7 @@ good_env; T_APT='APT::Periodic::Unattended-Upgrade "0";'
                                               case_ "unattended upgrades switched off in APT"  "daily unattended upgrades configured" 1
 good_env; T_APT=FAIL;                         case_ "apt-config fails"                         "daily unattended upgrades configured" 1
 good_env; T_SYSTEMCTL_FAIL='is-active:docker'; case_ "docker not running"                       "docker running" 1
-good_env; T_NO_CADDY=1;                       case_ "caddy container missing"                  "caddy container healthy" 4
+good_env; T_NO_CADDY=1;                       case_ "caddy container missing"                  "caddy container healthy" 5
 good_env; T_CADDY_IP=172.30.0.129;            case_ "caddy lost its reserved address"          "caddy has the trusted address 172.30.0.2" 1
 good_env; chmod 644 "$INFRA/caddy/.env";      case_ ".env readable by others"                  "caddy/.env is mode 600" 1
 good_env; T_GIT=FAIL;                         case_ "git fails (not a repo / dubious ownership)" "no .env tracked by git" 1
@@ -157,10 +160,36 @@ good_env; T_NETSTAT='';                       case_ "no admin listener found"   
 good_env; T_NETSTAT=FAIL;                     case_ "netstat fails"                            "caddy admin API listens on loopback only" 1
 
 good_env; chmod 644 "$LEGAL/identity.env";    case_ "legal details readable by others"      "legal folder and details are private" 1
-good_env; rm "$LEGAL/public/datenschutz.html"; case_ "privacy page missing"                    "legal pages rendered" 1
+good_env; rm "$LEGAL/public/datenschutz.html"; case_ "privacy page missing"                    "legal pages rendered" 2
 good_env; echo '{{NAME}}' >"$LEGAL/public/impressum.html"
                                               case_ "placeholder left in a page"               "legal pages rendered" 1
 good_env; T_LEGAL_CODE=404;                   case_ "legal pages not served"                   "https://example.test/impressum answers 200" 2
+
+# Private qualification (--private), and public mode refusing its leftovers.
+private_env() {
+  good_env
+  MODE_ARG=--private
+  export T_ENV=$'SITE_MODE=private\nOWNER_IP=198.51.100.7' T_A=''
+  for p in impressum datenschutz; do echo '<p>PRIVATE-TEST</p>' >"$LEGAL/public/$p.html"; done
+}
+private_env;                                  case_ "private: healthy server, all PASS"        ""  0
+private_env; rm "$LEGAL/identity.env";        case_ "private: no identity.env needed"          ""  0
+private_env; T_ENV='OWNER_IP=198.51.100.7';   case_ "private: SITE_MODE unset is private"      ""  0
+private_env; T_ENV=$'SITE_MODE=public\nOWNER_IP=198.51.100.7'
+                                              case_ "private: caddy is public"                 "caddy is in private mode" 1
+private_env; T_ENV=$'SITE_MODE=private\nOWNER_IP=0.0.0.0/0'
+                                              case_ "private: address range instead of one"    "caddy is in private mode" 1
+private_env; T_ENV='SITE_MODE=private';       case_ "private: no owner address"                "caddy is in private mode" 1
+private_env; T_A=203.0.113.7;                 case_ "private: DNS record already published"    "no public A or AAAA record" 1
+private_env; T_DIG=FAIL;                      case_ "private: dig fails"                       "no public A or AAAA record" 1
+private_env; T_DROP_RC=0;                     case_ "private: a stranger gets an answer"       "caddy drops a client" 1
+private_env; T_DROP_RC=7;                     case_ "private: caddy not listening"             "caddy drops a client" 1
+private_env; echo '<p>real</p>' >"$LEGAL/public/impressum.html"
+                                              case_ "private: real legal page present"         "legal pages are fictional" 1
+good_env; T_ENV='SITE_MODE=private';          case_ "public: caddy still private"              "caddy is in public mode" 1
+good_env; echo 'PRIVATE-TEST' >"$LEGAL/public/impressum.html"
+                                              case_ "public: fictional page left behind"       "legal pages are not the fictional" 1
+good_env; rm "$LEGAL/identity.env";           case_ "public: identity.env missing"             "legal folder and details are private" 1
 
 if ! command -v dig >/dev/null 2>&1; then
   rm -f "$STUBS/dig"

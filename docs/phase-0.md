@@ -17,8 +17,8 @@ This is the PRD's roadmap phase 1 ("Server"); see the numbering table in `README
 | 0.3 | Create the server and cloud firewall | Paid, **needs approval** | You | **Done** (closed 2026-12-10) |
 | 0.4 | Harden the server (SSH, updates, admin user) | Free | You, guided | **Done** (closed 2026-12-10) |
 | 0.5 | Clone this repo as root, install Docker, apply settings | Free | You, guided | **Done** (closed 2026-12-10; 15-day retention check pending) |
-| 0.6 | DNS records and Caddy serving the placeholder over HTTPS | Free | You, guided | Repository changes approved and tested; public activation not approved |
-| 0.7 | Uptime monitoring with email alerts | Free account, **needs approval** | You | Waiting on 0.6 |
+| 0.6 | DNS records and Caddy serving the placeholder over HTTPS | Free | You, guided | Repository work done; public activation **deferred** until after private qualification |
+| 0.7 | Uptime monitoring with email alerts | Free account, **needs approval** | You | **Deferred**: after public activation |
 | 0.8 | Run `verify.sh`, outside checks, and close the phase | Free | Both | Waiting on 0.3 to 0.7 |
 
 Purchases and account sign-ups are done by you, after you approve them. Claude never enters payment details or creates accounts.
@@ -53,6 +53,10 @@ The CX23 became available and you bought `backendchris-prod-01` (reported by you
 Provisioning the VPS is deferred until the CX23 is available again or you explicitly approve an alternative provider. Phase 1 local portfolio development may proceed in parallel with the remaining Phase 0 milestones, in its own repo and its own Claude Code conversation (`backendchris-portfolio`). Local work can't satisfy the production-dependent criteria: a deployed site, HTTPS, the automatic-rollback test and the trusted-proxy check on the real server all stay unticked until they have been run on the VPS. No architecture decision changes, including IPv4-only. This repo and its conversation stay responsible for the server, networking, Caddy and HTTPS, shared deployment infrastructure, monitoring, backups and recovery, and their documentation.
 
 ---
+
+## Roadmap amendment (2026-12-11)
+
+You approved private qualification before public activation. Order: `docs/roadmap.md`; plan: `docs/private-qualification.md`. Phase 0 stays open until public activation, monitoring and the final checks are done.
 
 ## Acceptance criteria
 
@@ -301,18 +305,20 @@ This is the first public exposure: the placeholder only. The Portfolio is not de
 
 *Critical review:* Caddy still runs as root inside its container, with one capability; a non-root user is possible later. The certificate check is manual. A digest pin means upgrades are deliberate and manual. The server keeps the old 2.10.2 image from the M0.5 log test; remove it after the update. Before activation: the decisions in `docs/privacy-placeholder.md`. CI passed on `dd5b591`.
 
-*Activation procedure (not approved):*
+*Activation procedure (not approved; first remove the private configuration, `docs/private-qualification.md`):*
 1. Legal decisions made, AVV concluded. Templates, renderer and Caddy routes are prepared (`legal/`, `server/render-legal.sh`).
 2. Server: `sudo -H git -C /srv/infra fetch`, then `checkout --detach <reviewed commit>`.
 3. Cloudflare: `A @` and `A www`, DNS only, TTL 300, no AAAA. Claude confirms with public lookups.
-4. Server: run `render-legal.sh`, fill in `/srv/legal/identity.env`, run it again. Then in `/srv/infra/caddy`: `sudo install -m 600 .env.example .env`, edit it, validate, `sudo -H docker compose up -d`, watch the logs.
+4. Server: run `render-legal.sh`, fill in `/srv/legal/identity.env`, run it again. Then in `/srv/infra/caddy`: edit `.env` (`SITE_MODE=public`, a real `ACME_EMAIL`), validate, `sudo -H docker compose up -d`, watch the logs.
 5. `sudo -H bash /srv/infra/server/verify.sh backendchris.dev`; Claude runs `check-cert.sh` and outside probes.
 6. Restart and `up -d --force-recreate`; Claude confirms the same certificate serial.
 7. `sudo -H docker image rm caddy:2.10.2-alpine`.
 
 If anything is wrong: `runbooks/PUBLIC_ROLLBACK.md`.
 
-*Templates (2026-12-11):* neutral placeholder; `/impressum` and `/datenschutz` rendered on the server; Caddy refuses to serve without both. Verified locally: `test_runtime.sh` 62 pass, `test_verify.sh` 43 pass, `test_render_legal.sh` 18 pass. Private qualification before public activation: `docs/private-qualification.md` (not approved).
+*Private mode (2026-12-11):* `SITE_MODE` (private by default) and `OWNER_IP`; `render-legal.sh --private-test`; `verify.sh --private`. Verified locally: `test_runtime.sh` 89 pass (strangers get no response over HTTP or HTTPS, also after a restart; wrong settings serve nothing), `test_verify.sh` 57 pass, `test_render_legal.sh` 25 pass. **Not verified:** the server, the Hetzner firewall, a real reboot.
+
+*Templates (2026-12-11):* neutral placeholder; `/impressum` and `/datenschutz` rendered on the server; Caddy refuses to serve without both. Verified locally: `test_runtime.sh` 62 pass, `test_verify.sh` 43 pass, `test_render_legal.sh` 18 pass. Private qualification: see above.
 
 **0.6 DNS and Caddy**
 - [ ] `/impressum` and `/datenschutz` answer 200 with your details, which you have checked and approved for publication.

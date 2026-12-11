@@ -12,3 +12,11 @@ From `backendchris-infra`, 2026-12-10 (decision 0006). It changes item 3 of "Inf
 - Cleanup must keep the images named in `state/current` and `state/previous`.
 - Caddy moves from 2.10.2 to `2.11.9-alpine` (pinned by digest in `caddy/compose.yml`). Rehearse against that version; 2.11.6 added default idle timeouts and a 16 KiB request header limit.
 - Caddy serves `/impressum` and `/datenschutz` from private files on the server, also after the launch. The Portfolio links to both (footer) and holds no controller name or address. Its `/privacy` page and the infra privacy notice must be reconciled before launch.
+
+## Revised milestone order (2026-12-11, `docs/roadmap.md`)
+- The server acceptance run now happens **before** anything is public, while Phase 0 is still open. No DNS records and no trusted certificate exist during it.
+- Only the owner's address can reach the app, at `https://backendchris.dev` mapped on their PC, with a certificate from Caddy's private authority. Everyone else gets no response.
+- Use **fictional data only**: no real names, addresses or e-mail recipients. Do not send mail to real people.
+- The app listens as `portfolio-app:8000` on `web` and trusts forwarded addresses only from `172.30.0.2`, as before.
+- Nothing in the app or its scripts may depend on public DNS or a publicly trusted certificate.
+- Before public activation the test data and database are removed; provide the exact commands.

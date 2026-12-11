@@ -5,6 +5,12 @@
 #   sudo -H bash /srv/infra/server/render-legal.sh
 #
 # The first run creates identity.env from the example; fill it in and run again.
+# For private qualification no details are needed:
+#
+#   sudo -H bash /srv/infra/server/render-legal.sh --private-test
+#
+# writes pages with fictional values marked PRIVATE-TEST, which Caddy refuses
+# to serve in public mode.
 # Personal details never enter Git. This script never prints them.
 # LEGAL_BASE (default /srv/legal) is for tests.
 set -euo pipefail
@@ -19,21 +25,31 @@ KEYS=(NAME STREET POSTCODE_CITY COUNTRY EMAIL MAIL_PROVIDER AUTHORITY_NAME AUTHO
 PAGES=(impressum datenschutz)
 
 die() { echo "STOP: $*" >&2; exit 1; }
+TEST=0
+case "${1:-}" in
+  "") ;;
+  --private-test) TEST=1 ;;
+  *) die "unknown option $1" ;;
+esac
 
 mkdir -p "$BASE/public"
 chmod 700 "$BASE" "$BASE/public"
-if [ ! -e "$IDENTITY" ]; then
+if [ "$TEST" = 0 ] && [ ! -e "$IDENTITY" ]; then
   cp "$TEMPLATES/identity.env.example" "$IDENTITY"
   chmod 600 "$IDENTITY"
   echo "Created $IDENTITY. Fill it in (sudo nano $IDENTITY), then run this again."
   exit 2
 fi
-chmod 600 "$IDENTITY"
+[ "$TEST" = 1 ] || chmod 600 "$IDENTITY"
 
 # Read the values as data; the file is never executed.
 declare -A value
 for key in "${KEYS[@]}"; do
-  v="$(sed -n "s/^$key=//p" "$IDENTITY" | tail -n 1 | tr -d '\r')"
+  if [ "$TEST" = 1 ]; then
+    v="PRIVATE-TEST $key (fictional)"
+  else
+    v="$(sed -n "s/^$key=//p" "$IDENTITY" | tail -n 1 | tr -d '\r')"
+  fi
   v="${v#\"}"
   v="${v%\"}"
   [[ "$v" =~ [^[:space:]] ]] || die "$key is empty in $IDENTITY"

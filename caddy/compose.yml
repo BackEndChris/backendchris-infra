@@ -22,14 +22,26 @@ services:
       - "0.0.0.0:80:80"         # HTTP: only used to redirect to HTTPS and for certificate checks
       - "0.0.0.0:443:443"       # HTTPS
       - "0.0.0.0:443:443/udp"   # HTTP/3
-    # Release gate: nothing is served until both legal pages exist.
+    # Release gates: Caddy does not start, so nothing is served, unless both
+    # legal pages exist, private mode names exactly one address, and public mode
+    # has real (not fictional) legal pages.
     command:
       - sh
       - -c
       - |
+        stop() { echo "$$*" >&2; exit 1; }
         for page in impressum datenschutz; do
-          [ -s "/srv/legal/$$page.html" ] || { echo "missing legal page: $$page (run server/render-legal.sh)" >&2; exit 1; }
+          [ -s "/srv/legal/$$page.html" ] || stop "missing legal page: $$page (run server/render-legal.sh)"
         done
+        case "$${SITE_MODE-private}" in
+          private)
+            echo "$${OWNER_IP-}" | grep -qE '^([0-9]{1,3}\.){3}[0-9]{1,3}$$' && [ "$$OWNER_IP" != 0.0.0.0 ] ||
+              stop "private mode needs OWNER_IP: one IPv4 address" ;;
+          public)
+            found=0; grep -q PRIVATE-TEST /srv/legal/impressum.html /srv/legal/datenschutz.html || found=$$?
+            [ "$$found" = 1 ] || stop "public mode refuses fictional legal pages" ;;
+          *) stop "SITE_MODE must be private or public" ;;
+        esac
         exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
     # The only privilege Caddy needs is binding ports 80 and 443.
     security_opt: ["no-new-privileges:true"]

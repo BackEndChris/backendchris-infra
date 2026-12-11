@@ -24,34 +24,86 @@
 	}
 }
 
-# Main site.
-# Phase 0: a static placeholder page.
-# At public launch: replace `root` + `file_server` with `reverse_proxy portfolio-app:8000`.
-# Not before the portfolio's admin panel works (PRD amendment, 2026-12-10). Deploying
-# the portfolio on the server does not publish it while this stays a placeholder.
-{$DOMAIN} {
-	import security_headers
-	encode zstd gzip
+# Access mode, from SITE_MODE in caddy/.env. Unset means private, and any other
+# value than "private" or "public" stops Caddy from starting.
+#   private: only OWNER_IP is answered; Caddy's own certificate authority, so no
+#            public certificate is requested (docs/private-qualification.md).
+#   public:  everyone, with Let's Encrypt. Needs separate approval.
+(access_private) {
+	@others not remote_ip {$OWNER_IP:127.0.0.1}
+	abort @others
+}
+(access_public) {
+	vars access public
+}
+(tls_private) {
+	tls internal
+}
+(tls_public) {
+	vars certificates public
+}
 
-	# Impressum and privacy notice, rendered on the server from private details
-	# (server/render-legal.sh). Caddy keeps serving them after the launch, so the
-	# portfolio only links to /impressum and /datenschutz.
-	@legal path /impressum /datenschutz
-	handle @legal {
-		root * /srv/legal
-		try_files {path}.html
-		file_server
-	}
-
+# What the main site shows besides the legal pages, from FRONT (default
+# "placeholder"). There is deliberately no public portfolio variant: adding one
+# is the launch, and needs the admin panel first (PRD amendment, 2026-12-10).
+(front_private_placeholder) {
 	handle {
 		root * /srv/site
 		file_server
 	}
 }
+(front_public_placeholder) {
+	import front_private_placeholder
+}
+(front_private_portfolio) {
+	handle {
+		reverse_proxy portfolio-app:8000
+	}
+}
+
+# Main site.
+{$DOMAIN} {
+	import tls_{$SITE_MODE:private}
+	import security_headers
+	encode zstd gzip
+
+	# "route" keeps this order: refuse first, then serve.
+	route {
+		import access_{$SITE_MODE:private}
+
+		# Impressum and privacy notice, rendered on the server from private
+		# details (server/render-legal.sh). The portfolio only links to them.
+		@legal path /impressum /datenschutz
+		handle @legal {
+			root * /srv/legal
+			try_files {path}.html
+			file_server
+		}
+
+		import front_{$SITE_MODE:private}_{$FRONT:placeholder}
+	}
+}
 
 # www goes to the main domain, so there is only one address to share.
 www.{$DOMAIN} {
-	redir https://{$DOMAIN}{uri} permanent
+	import tls_{$SITE_MODE:private}
+	route {
+		import access_{$SITE_MODE:private}
+		redir https://{$DOMAIN}{uri} permanent
+	}
+}
+
+# Plain HTTP only redirects, and follows the same access rule as HTTPS.
+http://{$DOMAIN}, http://www.{$DOMAIN} {
+	route {
+		import access_{$SITE_MODE:private}
+		redir https://{host}{uri} permanent
+	}
+}
+
+# Any other host name, or the bare IP address, gets no answer over HTTP.
+:80 {
+	abort
 }
 
 # Phase 4: project APIs and their docs (uncomment when the containers exist).

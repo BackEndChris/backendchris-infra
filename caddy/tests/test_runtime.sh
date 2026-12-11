@@ -12,7 +12,9 @@
 export MSYS_NO_PATHCONV=1   # Git Bash on Windows: don't rewrite container paths
 cd "$(dirname "$0")/.." || exit 1
 if [ -e .env ]; then echo "caddy/.env exists; refusing to overwrite it." >&2; exit 1; fi
-printf 'DOMAIN=localhost\nACME_EMAIL=test@example.com\n' > .env
+# Public mode here (DOMAIN=localhost still uses the internal CA); private mode
+# is tested at the end.
+printf 'DOMAIN=localhost\nACME_EMAIL=test@example.com\nSITE_MODE=public\n' > .env
 # Legal pages rendered from made-up details.
 LEGAL="$(mktemp -d ./legal-test.XXXXXX)"
 printf '%s=Testvalue\n' NAME STREET POSTCODE_CITY COUNTRY EMAIL MAIL_PROVIDER AUTHORITY_NAME AUTHORITY_ADDRESS >"$LEGAL/identity.env"
@@ -22,7 +24,7 @@ LEGAL_BASE="$LEGAL" bash ../server/render-legal.sh >/dev/null || { echo "could n
 chmod 755 "$LEGAL" "$LEGAL/public"; chmod 644 "$LEGAL/public/"*.html
 export LEGAL_DIR="$LEGAL/public"
 cleanup() {
-  docker rm -f bc-app1 bc-app2 bc-app3 >/dev/null 2>&1
+  docker rm -f bc-app1 bc-app2 bc-app3 bc-portfolio >/dev/null 2>&1
   docker compose down -v >/dev/null 2>&1
   docker network rm web >/dev/null 2>&1
   rm -f .env
@@ -143,6 +145,61 @@ t "the log says why"                     bash -c "docker compose logs caddy 2>&1
 mv "$LEGAL/datenschutz.keep" "$LEGAL/public/datenschutz.html"
 docker compose up -d --force-recreate >/dev/null 2>&1; wait_healthy
 t "serves again once the page is back"   bash -c "curl -skf https://localhost/ >/dev/null"
+
+echo "== private mode: only OWNER_IP is answered"
+LEGAL_BASE="$LEGAL" bash ../server/render-legal.sh --private-test >/dev/null
+chmod 755 "$LEGAL" "$LEGAL/public"; chmod 644 "$LEGAL/public/"*.html
+OWNER=172.30.0.9; STRANGER=172.30.0.10
+# mode <.env lines...>: rewrite .env and recreate Caddy.
+mode() { printf '%s\n' DOMAIN=qual.test ACME_EMAIL=test@example.com "$@" > .env
+  docker compose up -d --force-recreate >/dev/null 2>&1; sleep 5; }
+from() { local ip="$1"; shift; docker run --rm --network web --ip "$ip" --entrypoint curl nginx:alpine \
+  -sk --max-time 10 --resolve qual.test:443:172.30.0.2 --resolve www.qual.test:443:172.30.0.2 \
+  --resolve qual.test:80:172.30.0.2 "$@"; }
+# No bytes at all, not even a redirect or an error page. curl reports the dropped
+# connection as 52 or 56, or as 92 (stream closed) over HTTP/2.
+silent() { local out; out="$(from "$STRANGER" -i "$@")"; local rc=$?; [ -z "$out" ] && { [ $rc -eq 52 ] || [ $rc -eq 56 ] || [ $rc -eq 92 ]; }; }
+mode SITE_MODE=private OWNER_IP=$OWNER
+t "owner gets the placeholder"           bash -c "grep -q 'Nothing to see here yet' <<<\"\$1\"" _ "$(from $OWNER https://qual.test/)"
+t "owner sees fictional legal pages"     bash -c "grep -q PRIVATE-TEST <<<\"\$1\"" _ "$(from $OWNER https://qual.test/impressum)"
+t "certificate is from Caddy's own CA"   bash -c "grep -q 'Caddy Local Authority' <<<\"\$1\"" _ "$(from $OWNER -v -o /dev/null https://qual.test/ 2>&1)"
+ADAPTED="$(docker exec caddy-caddy-1 caddy adapt --config /etc/caddy/Caddyfile 2>/dev/null)"
+t "no public certificate issuer configured" bash -c "grep -q '\"module\":\"internal\"' <<<\"\$1\" && ! grep -qE '\"module\":\"(acme|zerossl)\"' <<<\"\$1\"" _ "$ADAPTED"
+t "stranger gets nothing over https"     silent https://qual.test/
+t "stranger gets no legal page"          silent https://qual.test/impressum
+t "stranger gets nothing from www"       silent https://www.qual.test/
+t "stranger gets nothing over HTTP/1.1"  silent --http1.1 https://qual.test/
+t "stranger gets nothing over http"      silent http://qual.test/
+t "stranger gets nothing by IP address"  silent http://172.30.0.2/
+t "forged X-Forwarded-For changes nothing" silent -H "X-Forwarded-For: $OWNER" https://qual.test/
+t "the published port drops this host"   bash -c "! curl -skf --max-time 10 --resolve qual.test:443:127.0.0.1 https://qual.test/"
+docker restart caddy-caddy-1 >/dev/null 2>&1; sleep 5
+t "still closed to strangers after a restart" silent https://qual.test/
+t "still open to the owner after a restart"   from $OWNER -f -o /dev/null https://qual.test/
+
+echo "== private mode: Portfolio route"
+docker run -d --rm --name bc-portfolio --network web --network-alias portfolio-app "$PIN" caddy respond --listen :8000 --body portfolio-stub >/dev/null
+mode SITE_MODE=private OWNER_IP=$OWNER FRONT=portfolio
+t "owner reaches the Portfolio"          test "$(from $OWNER https://qual.test/)" = portfolio-stub
+t "stranger gets nothing from it"        silent https://qual.test/
+t "legal pages still come from Caddy"    bash -c "grep -q PRIVATE-TEST <<<\"\$1\"" _ "$(from $OWNER https://qual.test/datenschutz)"
+docker rm -f bc-portfolio >/dev/null 2>&1
+
+echo "== fail closed: bad settings serve nothing"
+# refused <description> <.env lines...>
+refused() { local d="$1"; shift; mode "$@"
+  t "$d" bash -c "! docker run --rm --network web --ip $OWNER --entrypoint curl nginx:alpine -sk --max-time 5 -o /dev/null --resolve qual.test:443:172.30.0.2 https://qual.test/"; }
+refused "private without OWNER_IP"       SITE_MODE=private
+refused "OWNER_IP as a range"            SITE_MODE=private OWNER_IP=0.0.0.0/0
+refused "OWNER_IP of 0.0.0.0"            SITE_MODE=private OWNER_IP=0.0.0.0
+refused "empty SITE_MODE"                SITE_MODE= OWNER_IP=$OWNER
+refused "misspelled SITE_MODE"           SITE_MODE=pubic OWNER_IP=$OWNER
+refused "public with fictional pages"    SITE_MODE=public
+refused "public Portfolio does not exist" SITE_MODE=public FRONT=portfolio
+refused "unknown FRONT"                  SITE_MODE=private OWNER_IP=$OWNER FRONT=other
+mode OWNER_IP=$OWNER
+t "no SITE_MODE means private: stranger gets nothing" silent https://qual.test/
+t "no SITE_MODE means private: owner is answered"     from $OWNER -f -o /dev/null https://qual.test/
 
 echo
 echo "$P passed, $F failed"
