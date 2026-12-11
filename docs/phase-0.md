@@ -17,7 +17,7 @@ This is the PRD's roadmap phase 1 ("Server"); see the numbering table in `README
 | 0.3 | Create the server and cloud firewall | Paid, **needs approval** | You | **Done** (closed 2026-12-10) |
 | 0.4 | Harden the server (SSH, updates, admin user) | Free | You, guided | **Done** (closed 2026-12-10) |
 | 0.5 | Clone this repo as root, install Docker, apply settings | Free | You, guided | **Done** (closed 2026-12-10; 15-day retention check pending) |
-| 0.6 | DNS records and Caddy serving the placeholder over HTTPS | Free | You, guided | Waiting on 0.3 |
+| 0.6 | DNS records and Caddy serving the placeholder over HTTPS | Free | You, guided | Proposed 2026-12-11, awaiting approval |
 | 0.7 | Uptime monitoring with email alerts | Free account, **needs approval** | You | Waiting on 0.6 |
 | 0.8 | Run `verify.sh`, outside checks, and close the phase | Free | Both | Waiting on 0.3 to 0.7 |
 
@@ -273,6 +273,27 @@ Not checked directly: `sudo` configuration folder (needs root); container log ro
 - [x] Resource use recorded.
 - [x] Checks repeated after a reboot.
 - [ ] Pending: on or after 2026-12-26, the oldest journal entry is at most about 15 days old (`sudo journalctl --no-pager | head -2`).
+
+**0.6 proposal (2026-12-11, not approved; nothing changed)**
+
+This is the first public exposure: the placeholder only. The Portfolio is not deployed.
+
+*Found:* the zone is at Cloudflare with no A, AAAA, CAA, MX or TXT records. The firewall already allows 80, 443 and UDP 443 (IPv4). The latest Caddy is 2.11.9; we pin 2.10.2, and later releases fix several security advisories (mostly in FastCGI, matchers and `reverse_proxy`, which the placeholder does not use, but the Portfolio route will).
+
+*Repository changes first (local, tested, then pushed with approval):*
+1. Pin `caddy:2.11.9-alpine` and run the runtime tests against it. Release 2.11.6 adds default idle timeouts and a 16 KiB header limit; tell the Portfolio conversation, whose rehearsal uses 2.10.2.
+2. Harden the container: `no-new-privileges`, drop all capabilities except `NET_BIND_SERVICE`.
+3. Correct the comments saying Let's Encrypt emails expiry warnings (it stopped in 2025). Uptime monitoring (0.7) is what catches a failed renewal.
+
+*Live steps (you):* update `/srv/infra` to the reviewed commit; add two Cloudflare records, `A @` and `A www`, **DNS only**, TTL 300, no AAAA; wait until public DNS shows them; create `caddy/.env` (root, 600) with an email you choose, which stays on the server; validate; `docker compose up -d`.
+
+*Verification (Claude, without `sudo`):* DNS has A records only; certificate valid for both names; redirects and security headers; only 22, 80, 443 open on IPv4 and nothing on IPv6. Persistence: you run `down` and `up`, and the certificate serial must not change.
+
+*Consequences:* the names and server address become public (certificate logs), and bots arrive quickly. Caddy's access log stays off; its error messages may hold IP addresses and follow the 14-day journal retention. The page is `noindex` and holds no personal details. Visitor IP preservation is checked later, with the owner-only route (Phase 1).
+
+*To undo:* `sudo -H docker compose down` and delete the two records. Certificate log entries cannot be removed.
+
+*Not proposed:* CAA records, DNSSEC, a staging certificate run. Let's Encrypt limits failed attempts, so Caddy starts only after DNS is correct.
 
 **0.6 DNS and Caddy**
 - [ ] `https://backendchris.dev` shows the placeholder with a valid certificate.
