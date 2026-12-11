@@ -20,11 +20,11 @@ stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$STUBS/$1"; chmod +x "$STUBS/
 stub id      'echo "${T_UID-0}"'
 stub openssl 'printf "%064d\n" "$RANDOM"'
 stub swapon  '[ -n "${T_NOSWAP-}" ] || echo "/swapfile file 2G 0B -2"'
-stub free    'printf "              total used free shared buff/cache available\nMem:           3900 800 1000 10 2000 2900\nSwap:          2047 100 1947\n"'
+stub free    'printf "              total used free shared buff/cache available\nMem:           3900 800 1000 10 2000 %s\nSwap:          2047 100 %s\n" "${T_MEMAVAIL-2900}" "${T_SWAPFREE-1947}"'
 stub df      'case "$*" in
   *"--output=avail -k"*) printf "Avail\n%s\n" "${T_DF_KB-30000000}" ;;
   *"used,avail"*) printf "Used Avail\n5000M 20000M\n" ;;
-  *"--output=avail"*) printf "Avail\n%sM\n" "${T_DF_MB-20000}" ;;
+  *"--output=avail"*) if [ -e "$WORK/lowdisk" ]; then printf "Avail\n10M\n"; else printf "Avail\n%sM\n" "${T_DF_MB-20000}"; fi ;;
 esac'
 stub ss      'printf "%s\n" "${T_SS-LISTEN 0 4096 0.0.0.0:22 0.0.0.0:*
 LISTEN 0 4096 0.0.0.0:80 0.0.0.0:*
@@ -49,6 +49,9 @@ case "$1" in
   exec)
     case "$*" in
       *"DROP DATABASE"*) echo "dropped" ;;
+      *information_schema.tables*) [ -n "${T_FP_EMPTY-}" ] || echo projects ;;
+      *string_agg*) if [ -e "$WORK/restored" ]; then echo "projects | ${T_ROWS-3} | ${T_FP_AFTER-hashA}"; else echo "projects | ${T_ROWS-3} | hashA"; fi ;;
+      *pg_dump*) [ -n "${T_NOMARKER-}" ] || echo "row [PLACEHOLDER] text" ;;
       *pg_database_size*) echo "${T_DBMB-12}" ;;
       *portfolio_db_replaced_%*) printf "%s" "${T_REPLACED-}" ;;
       *wget*) exit "${T_WGET_RC-0}" ;;
@@ -69,7 +72,7 @@ exit 0'
 fresh() {
   I="$WORK/infra"; P="$WORK/srv/portfolio"; R="$WORK/results"; REMOTE="$WORK/remote"
   CALLS="$WORK/calls"; export WORK CALLS I
-  rm -rf "$I" "$WORK/srv" "$R" "$REMOTE" "$CALLS" "$WORK/image" "$WORK/front" "$WORK/caddy_up"; mkdir -p "$I/caddy" "$I/server" "$WORK/srv" "$REMOTE"
+  rm -rf "$I" "$WORK/srv" "$R" "$REMOTE" "$CALLS" "$WORK/image" "$WORK/front" "$WORK/caddy_up" "$WORK/lowdisk" "$WORK/restored"; mkdir -p "$I/caddy" "$I/server" "$WORK/srv" "$REMOTE"
   : >"$CALLS"; chmod 755 "$WORK/srv"
   printf 'DOMAIN=qual.test\nSITE_MODE=private\nOWNER_IP=198.51.100.23\n' >"$I/caddy/.env"
   printf '#!/usr/bin/env bash\necho "verify $*" >>"$CALLS"\nexit "${T_VERIFY_RC-0}"\n' >"$I/server/verify.sh"
@@ -82,17 +85,22 @@ fresh() {
   : >"$REMOTE/compose.yml"; printf '.env\nstate/\nbackups/\n' >"$REMOTE/.gitignore"
   cat >"$REMOTE/scripts/build_image.sh" <<'B'
 #!/usr/bin/env bash
-echo "build $1" >>"$CALLS"; [ -z "${T_BUILD_FAIL-}" ] || exit 1; echo image
+echo "build-start $1" >>"$CALLS"
+[ -z "${T_BUILD_DRAIN-}" ] || { touch "$WORK/lowdisk"; sleep 20; }
+[ -z "${T_BUILD_FAIL-}" ] || exit 1
+echo "build-end $1" >>"$CALLS"; echo image
 B
   cat >"$REMOTE/scripts/deploy.sh" <<'D'
 #!/usr/bin/env bash
 cd "$(dirname "$0")/.."
 echo "deploy $*" >>"$CALLS"
+[ -z "${T_LEAK-}" ] || echo "$T_LEAK"
+[ -z "${T_PLAIN_PW-}" ] || sed -n 's/^APP_DB_PASSWORD=//p' .env
 mkdir -p state backups
 cur="$(cat "$WORK/image" 2>/dev/null)"
 case "$1" in
   --rollback) [ -n "${T_ROLLBACK_NOOP-}" ] || echo "$(cat state/previous)" >"$WORK/image" ;;
-  --restore) ;;
+  --restore) : >"$WORK/restored" ;;
   *) [ "${T_FAIL_ON-}" != "$1" ] || { echo "$1 failed" >>state/history.log; exit "${T_DEPLOY_RC-1}"; }
      echo "$cur" >state/previous; echo "$1" >"$WORK/image"
      : >backups/b.dump ;;
@@ -105,11 +113,11 @@ D
   echo x >"$REMOTE/README"; git -C "$REMOTE" add -A && git -C "$REMOTE" -c user.name=t -c user.email=t@example.com commit -qm new
   NEW="$(git -C "$REMOTE" rev-parse HEAD)"
   unset T_UID T_NOSWAP T_DF_KB T_DF_MB T_SS T_PORTS T_NONET T_INTERNAL T_DBMB T_REPLACED T_WGET_RC T_SITEMODE T_OWNER \
-    T_STATE T_CADDY_HEALTH T_DBNET T_APPNET T_VERIFY_RC T_BUILD_FAIL T_NOIMAGE T_ROLLBACK_NOOP T_FAIL_ON T_DEPLOY_RC T_CADDY_UP_RC
+    T_STATE T_CADDY_HEALTH T_DBNET T_APPNET T_VERIFY_RC T_BUILD_FAIL T_NOIMAGE T_ROLLBACK_NOOP T_FAIL_ON T_DEPLOY_RC T_CADDY_UP_RC T_MEMAVAIL T_SWAPFREE T_BUILD_DRAIN T_FP_EMPTY T_ROWS T_FP_AFTER T_NOMARKER T_LEAK T_PLAIN_PW QUAL_MIN_DISK_MB
 }
 run() { # run <stage> [args]
   local stage="$1"; shift
-  INFRA_DIR="$I" PORTFOLIO_DIR="$P" PORTFOLIO_URL="$REMOTE" TRUST_UID="$(id -u)" QUAL_SKIP_ROOT=1 QUAL_RESULTS="$R" QUAL_INTERVAL=1 \
+  INFRA_DIR="$I" PORTFOLIO_DIR="$P" PORTFOLIO_URL="$REMOTE" TRUST_UID="$(id -u)" QUAL_SKIP_ROOT=1 QUAL_RESULTS="$R" QUAL_INTERVAL=1 QUAL_GUARD_INTERVAL=1 \
     PATH="$STUBS:$PATH" bash "$SCRIPT" "$stage" --infra-commit "$INFRA" "$@"
 }
 prov() { run provision --portfolio-commit "$NEW" --old-commit "$OLD"; }
@@ -145,7 +153,7 @@ t "state and backups are mode 700"                   test "$(stat -c %a "$P/stat
 t "passwords are generated 64-hex values"            bash -c "grep -qE '^POSTGRES_PASSWORD=[0-9]{64}\$' '$P/.env' && grep -qE '^APP_DB_PASSWORD=[0-9]{64}\$' '$P/.env'"
 pw="$(sed -n 's/^POSTGRES_PASSWORD=//p' "$P/.env")"; pw2="$(sed -n 's/^APP_DB_PASSWORD=//p' "$P/.env")"
 t "no password is written to the results"            bash -c "! grep -rqF -e '$pw' -e '$pw2' '$R'"
-t "both images are built"                            bash -c "grep -q 'build $OLD' '$CALLS' && grep -q 'build $NEW' '$CALLS'"
+t "both images are built"                            bash -c "grep -q 'build-end $OLD' '$CALLS' && grep -q 'build-end $NEW' '$CALLS'"
 t "measurements are summarised"                      grep -q "peak memory used" "$R"/provision-*.log
 t "container peaks are reported"                     grep -q "container portfolio-app: peak memory 100 MB" "$R"/provision-*.log
 t "no deployment happened yet"                       bash -c "! grep -q '^docker compose up' '$CALLS'; ! grep -q '^deploy' '$CALLS'"
@@ -156,6 +164,19 @@ fresh; T_BUILD_FAIL=1; export T_BUILD_FAIL; t "failed build stops" exit_is 1 pro
 fresh; T_NOIMAGE=1; export T_NOIMAGE; t "missing image after build stops" exit_is 1 prov
 fresh; mkdir -p "$P"; t "a non-git $P is refused"    exit_is 1 prov
 fresh; t "unknown portfolio commit is refused"       exit_is 1 run provision --portfolio-commit 1111111111111111111111111111111111111111 --old-commit "$OLD"
+
+# ---- builds: one at a time, guarded
+fresh; prov >/dev/null 2>&1
+t "builds run strictly one after the other"          test "$(grep '^build' "$CALLS" | awk '{print $1}' | tr '\n' ' ')" = "build-start build-end build-start build-end "
+fresh; T_DF_MB=100; export T_DF_MB; t "too little disk stops before any build" exit_is 1 prov
+t "  and no build started"                           bash -c "! grep -q build-start '$CALLS'"
+fresh; T_MEMAVAIL=10; T_SWAPFREE=10; export T_MEMAVAIL T_SWAPFREE; t "too little memory stops before any build" exit_is 1 prov
+t "  and no build started"                           bash -c "! grep -q build-start '$CALLS'"
+fresh; T_BUILD_DRAIN=1; export T_BUILD_DRAIN; t "resources running out mid-build stops the build" exit_is 1 prov
+t "  and the message says why"                       grep -q "critically low during: build" "$R"/provision-*.log
+t "  and the second build never started"             bash -c "! grep -q 'build-start $NEW' '$CALLS'"
+provisioned; T_MEMAVAIL=10; T_SWAPFREE=10; export T_MEMAVAIL T_SWAPFREE; t "the drill refuses to start under memory pressure" exit_is 1 drill
+t "  and nothing was deployed"                       bash -c "! grep -q '^deploy' '$CALLS'"
 
 # ---- drill
 fresh; t "drill before provision is refused"         exit_is 1 drill
@@ -178,9 +199,31 @@ t "failed upgrade stops"                             exit_is 1 drill
 t "  and no rollback or restore followed"            bash -c "! grep -q -- '--rollback\|--restore' '$CALLS'"
 provisioned; T_ROLLBACK_NOOP=1; export T_ROLLBACK_NOOP
 t "rollback that does not return to old stops"       exit_is 1 drill
-provisioned; T_DF_MB=10; export T_DF_MB
+provisioned; T_DF_MB=10; QUAL_MIN_DISK_MB=1; export T_DF_MB QUAL_MIN_DISK_MB
 t "too little disk for a restore stops before it"    exit_is 1 drill
 t "  and the restore never ran"                      bash -c "! grep -q -- '--restore' '$CALLS'"
+
+# ---- restore integrity
+provisioned; drill >/dev/null 2>&1
+t "fingerprints before and after are kept"           test -s "$R/fingerprint-before.txt" -a -s "$R/fingerprint-after.txt"
+t "fingerprints hold counts and hashes only"         grep -qE '^projects\|3\|hashA$' "$R/fingerprint-before.txt"
+t "drill reports identical restored data"            grep -q "identical: 3 rows" "$R"/drill-*.log
+provisioned; T_FP_AFTER=hashB; export T_FP_AFTER; t "restored data that differs fails the drill" exit_is 1 drill
+t "  and says so"                                    grep -q "restored data differs" "$R"/drill-*.log
+provisioned; T_NOMARKER=1; export T_NOMARKER; t "data without the fictional marker fails" exit_is 1 drill
+t "  and nothing was restored"                       bash -c "! grep -q -- '--restore' '$CALLS'"
+provisioned; T_FP_EMPTY=1; export T_FP_EMPTY; t "a database without tables fails"       exit_is 1 drill
+provisioned; T_ROWS=0; export T_ROWS; t "a database without rows fails"                  exit_is 1 drill
+
+# ---- no secrets in results
+provisioned; T_LEAK='POSTGRES_PASSWORD=supersecretvalue1234567890 DATABASE_URL=postgresql+psycopg://portfolio_app:hunter2hunter2hunter2@db:5432/x'; export T_LEAK
+t "a drill that echoes secrets still succeeds"       exit_is 0 drill
+t "  assignments are redacted in the log"            grep -q 'POSTGRES_PASSWORD=\[redacted\]' "$R"/drill-*.log
+t "  no secret appears anywhere in the results"      bash -c "! grep -rqE 'supersecretvalue|hunter2hunter2' '$R'"
+provisioned; T_PLAIN_PW=1; export T_PLAIN_PW
+t "a drill that prints a bare password still finishes" exit_is 0 drill
+pw2="$(sed -n 's/^APP_DB_PASSWORD=//p' "$P/.env")"
+t "  the leak scan deleted the file that held it"    bash -c "! grep -rqF -e '$pw2' '$R'"
 
 # ---- every exposure or restriction problem fails the drill and the check stage
 bad_case() { # bad_case <description> <VAR=value> ...

@@ -15,7 +15,7 @@ Revised 2026-12-11 (`docs/roadmap.md`): 1.1 to 1.4 may run in **private qualific
 | 1.5 | Close, and hand results to the portfolio conversation | Both | Server-dependent criteria recorded |
 
 ## P1-A: the portfolio on the server, privately (approved 2026-12-11)
-Covers 1.1 to 1.3 with fictional data only (`content/seed.yaml` holds `[PLACEHOLDER]` text and the public GitHub profile link). No public activation, no DNS change, no off-server backups (1.4 is next). One reviewed script, `server/portfolio-qualify.sh`, pinned to an approved infra commit, with 77 stubbed tests in CI. It changes no privilege setting.
+Covers 1.1 to 1.3 with fictional data only (`content/seed.yaml` holds `[PLACEHOLDER]` text and the public GitHub profile link). No public activation, no DNS change, no off-server backups (1.4 is next). One reviewed script, `server/portfolio-qualify.sh`, pinned to an approved infra commit, with 101 stubbed tests in CI. It changes no privilege setting.
 
 **Reconciling the Portfolio handoff (read at `f869a9f`) with our model**
 
@@ -33,7 +33,24 @@ Covers 1.1 to 1.3 with fictional data only (`content/seed.yaml` holds `[PLACEHOL
 1. `provision`: clone, generated `.env` (mode 600, passwords never printed), build the old and new images, measure.
 2. `drill`: first deployment of the old release, upgrade, rollback, redeploy, restore from the newest dump, then drop the database the restore kept. After every step: the app and database publish no ports, the database is only on the internal backend network, the backend network has no route out, nothing listens on 8000 or 5432 outside loopback, only 22/80/443 listen publicly, Caddy is still private with the same owner address, permissions are root-only, and `verify.sh --private` passes.
 3. `route`: `FRONT=portfolio` so only the owner reaches the app through Caddy; Caddy must reach `portfolio-app:8000`; `route --off` removes it again.
-4. `measure`: idle sampling. All stages sample CPU, memory, swap, disk and per-container usage every 5 s into `~/p1a-results`, with peaks summarised.
+4. `measure`: idle sampling.
+
+**Safeguards (reviewed 2026-12-11)**
+- Builds and deployments run strictly one at a time under a guard: they do not start, and are stopped (TERM; `deploy.sh` restores the previous image on interruption), if free disk falls below 2 GB or available memory plus free swap below 200 MB.
+- The restore acceptance compares the live data before the restore with the restored data: row count and content hash per table must be identical, and the fictional `[PLACEHOLDER]` marker must be present before and after. Only table names, counts and hashes are written (`fingerprint-before.txt`, `fingerprint-after.txt`), never row content.
+- Output is redacted (`PASSWORD`/`SECRET`/`TOKEN` assignments and URL passwords), `.env` is never printed, and each stage ends by scanning the results for the two generated passwords and deleting any file that holds one.
+
+**After the reboot: who does what**
+
+| Check | Needs `sudo` | Who |
+| --- | --- | --- |
+| New boot ID, uptime, SSH reachable, only 22/80/443 listening (`ss`) | No | Claude, over SSH |
+| Ports 8000 and 5432 closed, HTTPS through the owner route with verification on, headers once | No | Claude, from the owner's PC |
+| `sudo reboot` | Yes | You |
+| `portfolio-qualify.sh check`: containers back and healthy, no published ports, private access, permissions, `verify.sh --private` | Yes (Docker) | You run it; I read the log in `~/p1a-results` |
+| `portfolio-qualify.sh measure --seconds 300`: idle usage | Yes (Docker) | You run it; I read the log |
+| Phone on mobile data: nothing answers | No | You |
+ All stages sample CPU, memory, swap, disk and per-container usage every 5 s into `~/p1a-results`, with peaks summarised.
 
 **Acceptance (P1-A)**
 - [ ] Handoff reconciled (table above); findings relayed.

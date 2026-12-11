@@ -25,8 +25,15 @@
 # or SSH settings, uses fictional content only, and stops at the first failure. Results
 # (no secrets) are written to ~/p1a-results of the invoking user.
 #
+# Safeguards: builds and deployments run one at a time under a guard that stops them if free
+# disk drops below 2 GB or available memory plus free swap below 200 MB. After a restore the
+# data must match what was live before it (row counts and content hashes per table), and the
+# fictional marker must be present. Output passes a redaction filter, and every stage ends by
+# scanning the results for the .env passwords and deleting any file that contains one.
+#
 # Overrides for tests (server/tests/test_portfolio_qualify.sh): INFRA_DIR, PORTFOLIO_DIR,
-# PORTFOLIO_URL, TRUST_UID (required owner, default 0), QUAL_SKIP_ROOT=1, QUAL_RESULTS, QUAL_INTERVAL, QUAL_MIN_FREE_GB.
+# PORTFOLIO_URL, TRUST_UID (required owner, default 0), QUAL_SKIP_ROOT=1, QUAL_RESULTS, QUAL_INTERVAL, QUAL_MIN_FREE_GB,
+# QUAL_MIN_DISK_MB, QUAL_MIN_MEM_MB, QUAL_GUARD_INTERVAL.
 set -uo pipefail
 umask 022
 
@@ -35,6 +42,9 @@ PDIR="${PORTFOLIO_DIR:-/srv/portfolio}"
 PURL="${PORTFOLIO_URL:-https://github.com/BackEndChris/backendchris-portfolio}"
 INTERVAL="${QUAL_INTERVAL:-5}"
 MIN_FREE_GB="${QUAL_MIN_FREE_GB:-12}"
+MIN_DISK_MB="${QUAL_MIN_DISK_MB:-2048}"
+MIN_MEM_MB="${QUAL_MIN_MEM_MB:-200}"
+GUARD_INTERVAL="${QUAL_GUARD_INTERVAL:-2}"
 TRUST_UID="${TRUST_UID:-0}"
 APP=portfolio-app
 DB=portfolio-portfolio-db-1
@@ -79,7 +89,8 @@ mkdir -p "$RESULTS" || die "cannot create $RESULTS"
 [ -z "$target_user" ] || chown "$target_user" "$RESULTS" 2>/dev/null || true
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 LOG="$RESULTS/$STAGE-$STAMP.log"
-exec > >(tee -a "$LOG") 2>&1
+# Output is redacted before it reaches the log: PASSWORD/SECRET/TOKEN assignments and URL passwords.
+exec > >(sed -u -E 's/((PASSWORD|PASSWD|SECRET|TOKEN|API_KEY)[A-Za-z_]*=)[^[:space:]]+/\1[redacted]/g; s#(://[^:/@[:space:]]+:)[^@[:space:]]+@#\1[redacted]@#g' | tee -a "$LOG") 2>&1
 echo "stage $STAGE, $STAMP, infra $INFRA_COMMIT"
 
 SAMPLES="$RESULTS/samples-$STAGE-$STAMP.csv"
@@ -103,7 +114,18 @@ sampler_stop() {
   [ -z "$SAMPLER" ] || { kill "$SAMPLER" 2>/dev/null; wait "$SAMPLER" 2>/dev/null; SAMPLER=""; }
   sample_once
 }
-trap '[ -z "$SAMPLER" ] || sampler_stop' EXIT
+leak_scan() { # delete any result file that contains one of the generated passwords
+  local f v hit
+  f="$PDIR/.env"; [ -f "$f" ] || return 0
+  for v in $(sed -n 's/^\(POSTGRES_PASSWORD\|APP_DB_PASSWORD\)=//p' "$f"); do
+    [ "${#v}" -ge 16 ] || continue
+    for hit in $(grep -rlF -- "$v" "$RESULTS" 2>/dev/null); do
+      rm -f -- "$hit"; echo "WARNING: a result file contained a password and was deleted: ${hit##*/}" >&2
+    done
+  done
+  return 0
+}
+trap '[ -z "$SAMPLER" ] || sampler_stop; leak_scan' EXIT
 summary() {
   echo; echo "== Measurements ($SAMPLES)"
   awk -F, '
@@ -114,6 +136,30 @@ summary() {
                 if (x>cm[$3]) cm[$3]=x; c=$4; gsub("%","",c); if (c+0>cc[$3]) cc[$3]=c+0 }
     END { printf "samples: %d\npeak load (1 min): %.2f\npeak memory used: %d MB\npeak swap used: %d of %d MB\npeak disk used: %d MB, lowest free: %d MB\n", n, l, m, s, st, du, mina
           for (k in cm) printf "container %s: peak memory %.0f MB, peak CPU %.1f%%\n", k, cm[k], cc[k] }' "$SAMPLES"
+}
+
+# ---------- resource guard ----------
+resources_ok() { # fail-closed: unreadable numbers count as a problem
+  local avail swapfree disk
+  avail="$(free -m | awk '/^Mem:/ {print $7}')"; swapfree="$(free -m | awk '/^Swap:/ {print $4}')"
+  disk="$(df -BM --output=avail / | awk 'NR==2 {gsub("M",""); print $1}')"
+  [[ "$avail" =~ ^[0-9]+$ && "$swapfree" =~ ^[0-9]+$ && "$disk" =~ ^[0-9]+$ ]] || return 1
+  [ "$disk" -ge "$MIN_DISK_MB" ] && [ $((avail + swapfree)) -ge "$MIN_MEM_MB" ]
+}
+guarded() { # guarded <label> <command...>: one at a time, stopped if resources run critically low
+  local label="$1" pid; shift
+  resources_ok || { echo "STOP: not enough memory or disk to start: $label" >&2; return 98; }
+  "$@" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if ! resources_ok; then
+      echo "STOP: memory or disk critically low during: $label; stopping it" >&2
+      pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+      return 99
+    fi
+    sleep "$GUARD_INTERVAL"
+  done
+  wait "$pid"
 }
 
 # ---------- checks ----------
@@ -225,7 +271,7 @@ provision() {
 
   step "Build both images on the server (measured)"
   sampler_start
-  ( cd "$PDIR" && for c in "$OLD" "$NEW"; do echo "building $c"; t0=$SECONDS; bash scripts/build_image.sh "$c" >/dev/null || exit 1; echo "build took $((SECONDS - t0)) s"; done ) || die "image build failed"
+  ( cd "$PDIR" && for c in "$OLD" "$NEW"; do echo "building $c"; t0=$SECONDS; guarded "build $c" bash scripts/build_image.sh "$c" >/dev/null || exit 1; echo "build took $((SECONDS - t0)) s"; done ) || die "image build failed"
   sampler_stop
   for c in "$OLD" "$NEW"; do docker image inspect "ghcr.io/backendchris/backendchris-portfolio:$c" >/dev/null 2>&1 || die "image for $c is missing after the build"; done
   docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep backendchris-portfolio
@@ -237,12 +283,34 @@ deploy_step() { # deploy_step <label> <expected exit> args...
   local label="$1" want="$2"; shift 2
   step "$label"
   local rc=0
-  ( cd "$PDIR" && bash scripts/deploy.sh "$@" ) || rc=$?
+  ( cd "$PDIR" && guarded "$label" bash scripts/deploy.sh "$@" ) || rc=$?
   echo "exit code: $rc (expected $want)"
   [ "$rc" = "$want" ] || die "$label: deploy.sh exited $rc; see $PDIR/state/history.log"
   tail -n 3 "$PDIR/state/history.log" 2>/dev/null
 }
 current_image_is() { [ "$(docker inspect -f '{{.Config.Image}}' "$APP" 2>/dev/null)" = "ghcr.io/backendchris/backendchris-portfolio:$1" ]; }
+
+db_psql() { docker exec "$DB" psql -U postgres -d portfolio_db -Atc "$1"; }
+fingerprint() { # one line per table: name|rows|content hash (nothing else, no data is printed)
+  local tables t
+  tables="$(db_psql "select table_name from information_schema.tables where table_schema='public' and table_type='BASE TABLE' order by 1")" || return 1
+  [ -n "$tables" ] || return 1
+  for t in $tables; do
+    [[ "$t" =~ ^[a-z_][a-z0-9_]*$ ]] || return 1
+    db_psql "select '$t', count(*), md5(coalesce(string_agg(x::text, '' order by x::text), '')) from \"$t\" x" | tr -d ' ' || return 1
+  done
+}
+placeholder_rows() { # how many data lines carry the fictional marker
+  local n; n="$(docker exec "$DB" pg_dump -U postgres -Fp --data-only portfolio_db | grep -c '\[PLACEHOLDER\]')"
+  [[ "$n" =~ ^[0-9]+$ ]] && echo "$n"
+}
+data_is_fictional_seed() { # the database holds rows, and they are the fictional seed
+  local fp="$1" rows n
+  rows="$(awk -F'|' '{r+=$2} END {print r+0}' <<<"$fp")"
+  [ "$rows" -gt 0 ] || return 1
+  n="$(placeholder_rows)" || return 1
+  [ "$n" -gt 0 ]
+}
 
 drill() {
   prereq; disk_ok
@@ -272,8 +340,19 @@ drill() {
   free_mb="$(df -BM --output=avail / | awk 'NR==2 {gsub("M",""); print $1}')" || die "cannot read free disk"
   echo "database ${size_mb} MB, need at least ${need_mb} MB free, have ${free_mb} MB"
   [ "$free_mb" -ge "$need_mb" ] || die "not enough free space for a restore"
+  local before after
+  before="$(fingerprint)" || die "cannot fingerprint the live data before the restore"
+  echo "live data before the restore ($(wc -l <<<"$before") tables, content hashes kept in $RESULTS/fingerprint-before.txt)"
+  printf '%s\n' "$before" >"$RESULTS/fingerprint-before.txt"
+  data_is_fictional_seed "$before" || die "the live data is empty or is not the fictional seed"
   deploy_step "Restore" 0 --restore "${dump#"$PDIR"/}"
   run_checks "after restore"
+  step "Restored data equals the data that was live (rows and content per table)"
+  after="$(fingerprint)" || die "cannot fingerprint the restored data"
+  printf '%s\n' "$after" >"$RESULTS/fingerprint-after.txt"
+  [ "$before" = "$after" ] || { diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | head -20; die "restored data differs from the data that was live"; }
+  data_is_fictional_seed "$after" || die "the restored data is not the fictional seed"
+  echo "identical: $(awk -F'|' '{r+=$2} END {print r}' <<<"$after") rows in $(wc -l <<<"$after") tables; fictional marker present"
   step "Drop the database kept by the restore (confirmed above)"
   local old_dbs d
   old_dbs="$(docker exec "$DB" psql -U postgres -Atc "select datname from pg_database where datname like 'portfolio_db_replaced_%'")" || die "cannot list databases"
