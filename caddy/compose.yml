@@ -9,10 +9,10 @@ name: caddy
 
 services:
   caddy:
-    # Pinned to an exact version so a restart never silently upgrades Caddy.
-    # Check https://github.com/caddyserver/caddy/releases at setup time and
-    # update this tag deliberately.
-    image: ${CADDY_IMAGE:-caddy:2.10.2-alpine}
+    # Pinned to an exact version and digest so a restart never silently changes
+    # Caddy. Check https://github.com/caddyserver/caddy/releases and update both
+    # deliberately: this is not covered by automatic updates.
+    image: ${CADDY_IMAGE:-caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0}
     restart: unless-stopped
     # Published on IPv4 only (0.0.0.0). v1 is IPv4-only in public: with an
     # IPv4-only 'web' network, Docker would hand IPv6 visitors to Caddy from
@@ -22,6 +22,10 @@ services:
       - "0.0.0.0:80:80"         # HTTP: only used to redirect to HTTPS and for certificate checks
       - "0.0.0.0:443:443"       # HTTPS
       - "0.0.0.0:443:443/udp"   # HTTP/3
+    # The only privilege Caddy needs is binding ports 80 and 443.
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
     env_file: .env      # DOMAIN and ACME_EMAIL, read by the Caddyfile
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro

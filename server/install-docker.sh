@@ -24,7 +24,7 @@ KEY_URL=https://download.docker.com/linux/ubuntu/gpg
 KEY_FPR=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 PACKAGES=(docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin)
 CONFLICTS=(docker.io docker-doc docker-compose docker-compose-v2 podman-docker containerd runc)
-TEST_IMAGE=caddy:2.10.2-alpine
+TEST_IMAGE=caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 MIN_FREE_KB=$((8 * 1024 * 1024))
 STEP="starting"
 

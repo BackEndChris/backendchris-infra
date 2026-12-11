@@ -92,6 +92,17 @@ echo "== Disk"
 check "at least 8 GB free on /" bash -c \
   "k=\"\$(df --output=avail -k / | tail -n 1 | tr -d ' ')\" || exit 1; [ \"\$k\" -ge $MIN_FREE_KB ]"
 
+echo "== Caddy hardening"
+check "caddy runs the version and digest pinned in compose.yml" bash -c \
+  "p=\"\$(grep -oE 'caddy:[0-9.]+-alpine@sha256:[0-9a-f]{64}' '$INFRA_DIR/caddy/compose.yml')\" || exit 1
+   i=\"\$(docker inspect -f '{{.Config.Image}}' $CADDY_CONTAINER)\" || exit 1; [ -n \"\$p\" ] && [ \"\$i\" = \"\$p\" ]"
+check "caddy has no-new-privileges and only NET_BIND_SERVICE" bash -c \
+  "h=\"\$(docker inspect -f '{{json .HostConfig.SecurityOpt}} {{json .HostConfig.CapDrop}} {{json .HostConfig.CapAdd}}' $CADDY_CONTAINER)\" || exit 1
+   grep -qE '^\\[\"no-new-privileges(:true)?\"\\] \\[\"ALL\"\\] \\[\"(CAP_)?NET_BIND_SERVICE\"\\]\$' <<<\"\$h\""
+check "caddy admin API listens on loopback only" bash -c \
+  "n=\"\$(docker exec $CADDY_CONTAINER netstat -ltn)\" || exit 1; a=\"\$(awk '\$4 ~ /:2019\$/ {print \$4}' <<<\"\$n\")\"
+   [ -n \"\$a\" ] && ! grep -qvE '^(127\\.0\\.0\\.1|::1):2019\$' <<<\"\$a\""
+
 echo "== Secrets"
 ENV_FILE="$INFRA_DIR/caddy/.env"
 check "caddy/.env exists"             test -f "$ENV_FILE"

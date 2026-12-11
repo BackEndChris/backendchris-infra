@@ -42,6 +42,44 @@ PORTS="$(docker port caddy-caddy-1)"; echo "$PORTS" | sed 's/^/      /'
 t "published ports are IPv4 only (no [::])" bash -c "! grep -q '\[::\]' <<<\"$PORTS\""
 t "80, 443/tcp, 443/udp published"       bash -c "grep -q '^80/tcp' <<<\"$PORTS\" && grep -q '^443/tcp' <<<\"$PORTS\" && grep -q '^443/udp' <<<\"$PORTS\""
 
+echo "== image and privileges"
+PIN="$(grep -oE 'caddy:[0-9.]+-alpine@sha256:[0-9a-f]{64}' compose.yml)"
+t "runs the pinned version and digest"   test "$(docker inspect -f '{{.Config.Image}}' caddy-caddy-1)" = "$PIN"
+t "no-new-privileges set"                bash -c "docker inspect -f '{{json .HostConfig.SecurityOpt}}' caddy-caddy-1 | grep -q 'no-new-privileges'"
+t "all capabilities dropped"             test "$(docker inspect -f '{{json .HostConfig.CapDrop}}' caddy-caddy-1)" = '["ALL"]'
+# 0x400 is bit 10, NET_BIND_SERVICE, and nothing else.
+t "process holds only NET_BIND_SERVICE"  bash -c "docker exec caddy-caddy-1 grep -q '^CapEff:[[:space:]]*0000000000000400$' /proc/1/status"
+t "only 80, 443/tcp and 443/udp published" test "$(docker port caddy-caddy-1 | cut -d' ' -f1 | sort -u | tr '\n' ' ')" = "443/tcp 443/udp 80/tcp "
+
+echo "== admin API"
+ADMIN="$(docker exec caddy-caddy-1 netstat -ltn | awk '$4 ~ /:2019$/ {print $4}')"
+t "admin API listens on loopback only"   bash -c "[ -n '$ADMIN' ] && ! grep -vE '^(127\.0\.0\.1|::1):2019$' <<<'$ADMIN'"
+port_open() { docker run --rm --network web --entrypoint nc "$PIN" -z -w 5 172.30.0.2 "$1"; }
+t "another container on 'web' reaches port 443" port_open 443
+no_admin() { ! port_open 2019; }
+t "but not the admin API port"           no_admin
+
+echo "== only the placeholder is served"
+t "site folder holds only index.html"    test "$(ls -A site)" = index.html
+code() { curl -sk --path-as-is -o /dev/null -w '%{http_code}' "$@"; }
+for path in /.env /Caddyfile /compose.yml /data/ /config/ /portfolio /admin /../etc/passwd /%2e%2e/etc/passwd; do
+  t "$path is not served"                bash -c "c=\$(curl -sk --path-as-is -o /dev/null -w '%{http_code}' 'https://localhost$path'); [ \"\$c\" = 404 ] || [ \"\$c\" = 400 ]"
+done
+t "POST is refused"                      test "$(code -X POST https://localhost/)" = 405
+t "unknown host name gets no content over http" test -z "$(curl -s -H 'Host: other.example' http://localhost/)"
+t "unknown host name gets no https"      bash -c "! curl -sk --resolve other.example:443:127.0.0.1 https://other.example/"
+ADAPTED="$(docker exec caddy-caddy-1 caddy adapt --config /etc/caddy/Caddyfile 2>/dev/null)"
+t "configuration proxies to nothing"     bash -c "[ -n \"\$1\" ] && ! grep -q reverse_proxy <<<\"\$1\"" _ "$ADAPTED"
+
+echo "== certificate check script"
+CA="$(mktemp ./ca.XXXXXX)"; docker exec caddy-caddy-1 cat /data/caddy/pki/authorities/local/root.crt >"$CA"
+cert_check() { bash ../server/check-cert.sh localhost --connect 127.0.0.1:443 "$@"; }
+t "passes with a trusted, fresh certificate" cert_check --cafile "$CA"
+t "fails on an untrusted certificate"    bash -c "! bash ../server/check-cert.sh localhost --connect 127.0.0.1:443"
+t "fails when too little lifetime is left" bash -c "! bash ../server/check-cert.sh localhost --connect 127.0.0.1:443 --cafile '$CA' --min-left 101"
+t "fails with nothing listening"         bash -c "! bash ../server/check-cert.sh localhost --connect 127.0.0.1:1 --cafile '$CA'"
+rm -f "$CA"
+
 echo "== HTTP behaviour"
 t "https://localhost answers 200 with placeholder" bash -c "curl -sk https://localhost/ | grep -q 'Coming soon'"
 H="$(curl -skI https://localhost/)"
@@ -73,6 +111,15 @@ CERTS2="$(docker compose logs caddy 2>&1 | grep -c 'certificate obtained success
 echo "      certificates obtained: first start=$CERTS1, after down/up=$CERTS2"
 t "first start obtained certificates"    test "$CERTS1" -ge 1
 t "down/up reused certificates (none obtained)" test "$CERTS2" -eq 0
+serial() { openssl s_client -connect 127.0.0.1:443 -servername localhost </dev/null 2>/dev/null | openssl x509 -noout -serial; }
+id_of() { docker inspect -f '{{.Id}}' caddy-caddy-1; }
+S1="$(serial)"; I1="$(id_of)"
+t "a certificate serial can be read"     test -n "$S1"
+docker compose restart >/dev/null 2>&1; wait_healthy
+t "same certificate after restart"       test "$(serial)" = "$S1"
+docker compose up -d --force-recreate >/dev/null 2>&1; wait_healthy
+t "container was replaced"               test "$(id_of)" != "$I1"
+t "same certificate after replacement"   test "$(serial)" = "$S1"
 
 echo
 echo "$P passed, $F failed"

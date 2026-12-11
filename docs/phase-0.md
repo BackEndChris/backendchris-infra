@@ -17,7 +17,7 @@ This is the PRD's roadmap phase 1 ("Server"); see the numbering table in `README
 | 0.3 | Create the server and cloud firewall | Paid, **needs approval** | You | **Done** (closed 2026-12-10) |
 | 0.4 | Harden the server (SSH, updates, admin user) | Free | You, guided | **Done** (closed 2026-12-10) |
 | 0.5 | Clone this repo as root, install Docker, apply settings | Free | You, guided | **Done** (closed 2026-12-10; 15-day retention check pending) |
-| 0.6 | DNS records and Caddy serving the placeholder over HTTPS | Free | You, guided | Proposed 2026-12-11, awaiting approval |
+| 0.6 | DNS records and Caddy serving the placeholder over HTTPS | Free | You, guided | Repository changes approved and tested; public activation not approved |
 | 0.7 | Uptime monitoring with email alerts | Free account, **needs approval** | You | Waiting on 0.6 |
 | 0.8 | Run `verify.sh`, outside checks, and close the phase | Free | Both | Waiting on 0.3 to 0.7 |
 
@@ -274,7 +274,7 @@ Not checked directly: `sudo` configuration folder (needs root); container log ro
 - [x] Checks repeated after a reboot.
 - [ ] Pending: on or after 2026-12-26, the oldest journal entry is at most about 15 days old (`sudo journalctl --no-pager | head -2`).
 
-**0.6 proposal (2026-12-11, not approved; nothing changed)**
+**0.6 plan (2026-12-11: repository changes approved; live steps not approved)**
 
 This is the first public exposure: the placeholder only. The Portfolio is not deployed.
 
@@ -295,7 +295,18 @@ This is the first public exposure: the placeholder only. The Portfolio is not de
 
 *Not proposed:* CAA records, DNSSEC, a staging certificate run. Let's Encrypt limits failed attempts, so Caddy starts only after DNS is correct.
 
+*Prepared 2026-12-11:* `caddy:2.11.9-alpine` pinned by digest (matches Docker Hub); `no-new-privileges`, only `NET_BIND_SERVICE`; admin API fixed to `localhost:2019`; `server/check-cert.sh`; new `verify.sh` checks; `runbooks/PUBLIC_ROLLBACK.md`, `runbooks/CERTIFICATES.md`, `docs/privacy-placeholder.md`.
+
+*Verified locally:* `test_runtime.sh` 52 pass (admin API unreachable from another container, nothing but the placeholder served, no `reverse_proxy` configured, same certificate after restart and after container replacement); `test_verify.sh` 39 pass. **Not verified:** anything with a real certificate authority, DNS or the VPS.
+
+*Critical review:* Caddy still runs as root inside its container, with one capability; a non-root user is possible later. The certificate check is manual. A digest pin means upgrades are deliberate and manual. The server keeps the old 2.10.2 image from the M0.5 log test; remove it after the update. Before activation, confirm: Cloudflare 2FA and auto-renew, and the decisions in `docs/privacy-placeholder.md`.
+
 **0.6 DNS and Caddy**
+- [ ] Cloudflare 2FA and auto-renew confirmed; privacy decision made.
+- [ ] `verify.sh` Caddy checks pass: pinned image, hardening, admin API on loopback.
+- [ ] `check-cert.sh backendchris.dev` prints two `PASS` lines.
+- [ ] Outside: only 22, 80, 443 reachable on IPv4, nothing on IPv6; only the placeholder is served.
+- [ ] Same certificate serial after restart and after `--force-recreate`.
 - [ ] `https://backendchris.dev` shows the placeholder with a valid certificate.
 - [ ] DNS has A records only: `dig +short AAAA backendchris.dev` and `dig +short AAAA www.backendchris.dev` print nothing (IPv4-only v1, ADR 0004).
 - [ ] `http://backendchris.dev` and `https://www.backendchris.dev` both redirect to `https://backendchris.dev`.

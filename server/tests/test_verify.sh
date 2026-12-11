@@ -33,9 +33,10 @@ stub docker '
 case "$1 $2" in
   "network inspect") [ "${T_NO_NETWORK-}" = 1 ] && exit 1; echo "[{}]";;
   "volume inspect")  [ "${T_NO_VOLUME-}" = 1 ] && exit 1; echo "[{}]";;
+  exec*) [ "${T_NETSTAT-}" = FAIL ] && exit 1; printf "%s\n" "$T_NETSTAT";;
   inspect*)
     [ "${T_NO_CADDY-}" = 1 ] && { echo "No such object" >&2; exit 1; }
-    case "$3" in *Health*) echo "$T_CADDY_HEALTH";; *Networks*) echo "$T_CADDY_IP";; esac;;
+    case "$3" in *Config.Image*) echo "$T_IMAGE";; *SecurityOpt*) echo "$T_HARDENING";; *Health*) echo "$T_CADDY_HEALTH";; *Networks*) echo "$T_CADDY_IP";; esac;;
   *) exit 1;;
 esac'
 stub git         '[ "${T_GIT-}" = FAIL ] && { echo "fatal: detected dubious ownership" >&2; exit 128; }; printf "%s\n" "$T_GIT"'
@@ -67,10 +68,14 @@ good_env() {
   export T_SYSTEMCTL_FAIL='' T_TZ=Etc/UTC T_NO_NETWORK=0 T_NO_VOLUME=0 T_NO_CADDY=0
   export T_APT=$'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";'
   export T_CADDY_HEALTH=healthy T_CADDY_IP=172.30.0.2
+  T_IMAGE="$(grep -oE 'caddy:[0-9.]+-alpine@sha256:[0-9a-f]{64}' "$HERE/../../caddy/compose.yml")"; export T_IMAGE
+  export T_HARDENING='["no-new-privileges:true"] ["ALL"] ["CAP_NET_BIND_SERVICE"]'
+  export T_NETSTAT='tcp 0 0 127.0.0.1:2019 0.0.0.0:* LISTEN'
   export T_GIT=$'README.md\ncaddy/.env.example\ncaddy/compose.yml'
   export T_SS="$GOOD_SS" T_HTTP_CODE=200
   export T_DIG='' T_A=203.0.113.7 T_AAAA='' T_AAAA_WWW=''
   INFRA="$WORK/infra"; rm -rf "$INFRA"; mkdir -p "$INFRA/caddy"
+  cp "$HERE/../../caddy/compose.yml" "$INFRA/caddy/compose.yml"
   echo 'DOMAIN=example.test' > "$INFRA/caddy/.env"; chmod 600 "$INFRA/caddy/.env"
   export T_GROUPS='deploy sudo users' T_GETENT='docker:x:988:' T_DF=30000000 T_SUDO_HOME=/root
   mkdir -p "$INFRA/server"; cp -r "$HERE/../docker" "$INFRA/server/docker"
@@ -105,7 +110,7 @@ good_env; T_APT='APT::Periodic::Unattended-Upgrade "0";'
                                               case_ "unattended upgrades switched off in APT"  "daily unattended upgrades configured" 1
 good_env; T_APT=FAIL;                         case_ "apt-config fails"                         "daily unattended upgrades configured" 1
 good_env; T_SYSTEMCTL_FAIL='is-active:docker'; case_ "docker not running"                       "docker running" 1
-good_env; T_NO_CADDY=1;                       case_ "caddy container missing"                  "caddy container healthy" 2
+good_env; T_NO_CADDY=1;                       case_ "caddy container missing"                  "caddy container healthy" 4
 good_env; T_CADDY_IP=172.30.0.129;            case_ "caddy lost its reserved address"          "caddy has the trusted address 172.30.0.2" 1
 good_env; chmod 644 "$INFRA/caddy/.env";      case_ ".env readable by others"                  "caddy/.env is mode 600" 1
 good_env; T_GIT=FAIL;                         case_ "git fails (not a repo / dubious ownership)" "no .env tracked by git" 1
@@ -138,6 +143,15 @@ good_env; chmod g+w "$INFRA/server/docker/daemon.json"
                                               case_ "repo file writable by group"              "$INFRA and its parent are root-owned" 1
 good_env; T_DF=1000000;                       case_ "disk nearly full"                         "at least 8 GB free on /" 1
 good_env; T_DF=FAIL;                          case_ "df fails"                                 "at least 8 GB free on /" 1
+
+good_env; T_IMAGE=caddy:2.10.2-alpine;        case_ "caddy runs another image"      "caddy runs the version and digest pinned" 1
+good_env; T_HARDENING='null null null';       case_ "caddy not hardened"                       "caddy has no-new-privileges" 1
+good_env; T_HARDENING='["no-new-privileges:true"] ["ALL"] ["CAP_NET_BIND_SERVICE","CAP_SYS_ADMIN"]'
+                                              case_ "caddy has an extra capability"            "caddy has no-new-privileges" 1
+good_env; T_NETSTAT='tcp 0 0 :::2019 :::* LISTEN'
+                                              case_ "admin API on all addresses"               "caddy admin API listens on loopback only" 1
+good_env; T_NETSTAT='';                       case_ "no admin listener found"                  "caddy admin API listens on loopback only" 1
+good_env; T_NETSTAT=FAIL;                     case_ "netstat fails"                            "caddy admin API listens on loopback only" 1
 
 if ! command -v dig >/dev/null 2>&1; then
   rm -f "$STUBS/dig"

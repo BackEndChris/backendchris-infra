@@ -176,7 +176,7 @@ sudo -H docker compose up -d
 sudo -H docker compose logs -f caddy      # watch for "certificate obtained successfully"
 ```
 
-**Check:** `https://backendchris.dev` shows the placeholder page with a valid lock icon.
+**Check:** `https://backendchris.dev` shows the placeholder page with a valid lock icon, and from your PC `bash server/check-cert.sh backendchris.dev` prints two `PASS` lines (`runbooks/CERTIFICATES.md`). To take the site down again: `runbooks/PUBLIC_ROLLBACK.md`.
 
 **Changing the Caddyfile later:** once Caddy is running, `docker compose run` can't be used to validate, because the temporary container asks for Caddy's fixed address and fails with "Address already in use". Validate and reload inside the running container instead, which also avoids downtime:
 

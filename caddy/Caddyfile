@@ -5,8 +5,12 @@
 # below automatically, and redirects HTTP to HTTPS on its own.
 
 {
-	# Let's Encrypt sends expiry warnings here if renewal ever fails.
+	# Contact for the certificate account. No expiry warnings arrive here (Let's
+	# Encrypt stopped sending them in 2025): use server/check-cert.sh.
 	email {$ACME_EMAIL}
+	# The admin API can replace the whole configuration. Keep it inside the
+	# container, unreachable from the apps on the 'web' network.
+	admin localhost:2019
 }
 
 # Shared response headers for every site.

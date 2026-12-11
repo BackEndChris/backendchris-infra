@@ -10,3 +10,4 @@ From `backendchris-infra`, 2026-12-10 (decision 0006). It changes item 3 of "Inf
 - Container logs are in journald: `sudo docker logs` still works. Retention is 14 days (at most about 15); the privacy page should state the same period.
 - Compose creates `portfolio_backend` from `10.200.0.0/16`. `web` and Caddy's `172.30.0.2` are unchanged.
 - Cleanup must keep the images named in `state/current` and `state/previous`.
+- Caddy moves from 2.10.2 to `2.11.9-alpine` (pinned by digest in `caddy/compose.yml`). Rehearse against that version; 2.11.6 added default idle timeouts and a 16 KiB request header limit.
