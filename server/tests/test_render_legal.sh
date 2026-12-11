@@ -45,14 +45,17 @@ t "and leaves the old pages untouched"            cmp -s "$WORK/before" "$B/publ
 fill; printf 'NAME=$(touch %s/ran)\n' "$WORK" >>"$B/identity.env"
 t "a command in a value is not executed"          run
 t "nothing ran"                                   test ! -e "$WORK/ran"
-# Fictional pages for private qualification.
+# Fictional pages for private qualification, kept apart from the real ones.
 run_test() { LEGAL_BASE="$B" bash "$RENDER" --private-test; }
 fresh; t "private test needs no details"          run_test
-t "pages are marked PRIVATE-TEST"                 bash -c "grep -q 'PRIVATE-TEST NAME' '$B/public/impressum.html' && grep -q PRIVATE-TEST '$B/public/datenschutz.html'"
+t "test pages are marked PRIVATE-TEST"            bash -c "grep -q 'PRIVATE-TEST NAME' '$B/private-test/impressum.html' && grep -q PRIVATE-TEST '$B/private-test/datenschutz.html'"
+t "nothing is written to the public folder"       test -z "$(ls -A "$B/public")"
 t "no identity.env is created"                    test ! -e "$B/identity.env"
-fill; cp "$B/identity.env" "$WORK/identity"
-t "private test ignores real details"             run_test
-t "and no real value reaches the page"            bash -c "! grep -q Beispiel '$B/public/impressum.html'"
+fill; t "real pages render beside them"           run
+cp "$B/identity.env" "$WORK/identity"; cp "$B/public/impressum.html" "$WORK/real"
+t "private test runs again"                       run_test
+t "and leaves the real pages untouched"           cmp -s "$WORK/real" "$B/public/impressum.html"
+t "and no real value reaches the test page"       bash -c "! grep -q Beispiel '$B/private-test/impressum.html'"
 t "and the details file is untouched"             cmp -s "$WORK/identity" "$B/identity.env"
 bad_option() { LEGAL_BASE="$B" bash "$RENDER" --private; }
 t "unknown option is refused"                     exit_is 1 bad_option

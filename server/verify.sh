@@ -141,12 +141,20 @@ check "legal folder and details are private to root" bash -c \
   "d=\"\$(stat -c '%u %a' '$LEGAL_BASE')\" || exit 1; [ \"\$d\" = '$TRUST_UID 700' ] || exit 1
    [ '$MODE' = private ] && [ ! -e '$LEGAL_BASE/identity.env' ] && exit 0
    f=\"\$(stat -c '%u %a' '$LEGAL_BASE/identity.env')\" || exit 1; [ \"\$f\" = '$TRUST_UID 600' ]"
+PAGE_DIR="$LEGAL_BASE/public"
+[ "$MODE" = private ] && PAGE_DIR="$LEGAL_BASE/private-test"
 # Fictional pages in private qualification, real ones in public: never mixed up.
-if [ "$MODE" = private ]; then want=0 desc="fictional (PRIVATE-TEST)"; else want=1 desc="not the fictional test pages"; fi
-check "legal pages are $desc" bash -c \
-  "for p in impressum datenschutz; do grep -q PRIVATE-TEST '$LEGAL_BASE/public/'\$p.html; [ \$? -eq $want ] || exit 1; done"
+if [ "$MODE" = private ]; then
+  check "caddy serves the fictional pages (PRIVATE-TEST)" bash -c '
+    [ -n "$CADDY_ENV" ] || exit 1
+    v="$(grep "^LEGAL_PAGES=" <<<"$CADDY_ENV")"; [ -z "$v" ] || [ "$v" = LEGAL_PAGES=test ] || exit 1
+    for p in impressum datenschutz; do grep -q PRIVATE-TEST "$1/$p.html" || exit 1; done' _ "$PAGE_DIR"
+else
+  check "legal pages are not the fictional test pages" bash -c \
+    "for p in impressum datenschutz; do grep -q PRIVATE-TEST '$PAGE_DIR/'\$p.html; [ \$? -eq 1 ] || exit 1; done"
+fi
 check "legal pages rendered with no placeholder" bash -c \
-  "for p in impressum datenschutz; do f='$LEGAL_BASE/public/'\$p.html; [ -s \"\$f\" ] || exit 1; grep -q '{{' \"\$f\"; [ \$? -eq 1 ] || exit 1; done"
+  "for p in impressum datenschutz; do f='$PAGE_DIR/'\$p.html; [ -s \"\$f\" ] || exit 1; grep -q '{{' \"\$f\"; [ \$? -eq 1 ] || exit 1; done"
 
 echo "== Open ports (public listeners should be 22, 80, 443 only)"
 if LISTENERS="$(ss -Hltnu 2>/dev/null)" && [ -n "$LISTENERS" ]; then

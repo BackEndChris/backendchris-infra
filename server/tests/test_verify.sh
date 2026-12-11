@@ -170,7 +170,8 @@ private_env() {
   good_env
   MODE_ARG=--private
   export T_ENV=$'SITE_MODE=private\nOWNER_IP=198.51.100.7' T_A=''
-  for p in impressum datenschutz; do echo '<p>PRIVATE-TEST</p>' >"$LEGAL/public/$p.html"; done
+  mkdir -p "$LEGAL/private-test"
+  for p in impressum datenschutz; do echo '<p>PRIVATE-TEST</p>' >"$LEGAL/private-test/$p.html"; done
 }
 private_env;                                  case_ "private: healthy server, all PASS"        ""  0
 private_env; rm "$LEGAL/identity.env";        case_ "private: no identity.env needed"          ""  0
@@ -184,8 +185,12 @@ private_env; T_A=203.0.113.7;                 case_ "private: DNS record already
 private_env; T_DIG=FAIL;                      case_ "private: dig fails"                       "no public A or AAAA record" 1
 private_env; T_DROP_RC=0;                     case_ "private: a stranger gets an answer"       "caddy drops a client" 1
 private_env; T_DROP_RC=7;                     case_ "private: caddy not listening"             "caddy drops a client" 1
-private_env; echo '<p>real</p>' >"$LEGAL/public/impressum.html"
-                                              case_ "private: real legal page present"         "legal pages are fictional" 1
+private_env; T_ENV=$'OWNER_IP=198.51.100.7\nLEGAL_PAGES=real'
+                                              case_ "private: caddy set to the real pages"     "caddy serves the fictional pages" 1
+private_env; echo '<p>real</p>' >"$LEGAL/private-test/impressum.html"
+                                              case_ "private: test page without the marker"    "caddy serves the fictional pages" 1
+private_env; rm "$LEGAL/private-test/datenschutz.html"
+                                              case_ "private: test page missing"               "legal pages rendered" 2
 good_env; T_ENV='SITE_MODE=private';          case_ "public: caddy still private"              "caddy is in public mode" 1
 good_env; echo 'PRIVATE-TEST' >"$LEGAL/public/impressum.html"
                                               case_ "public: fictional page left behind"       "legal pages are not the fictional" 1

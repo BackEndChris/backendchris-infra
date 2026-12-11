@@ -9,8 +9,9 @@
 #
 #   sudo -H bash /srv/infra/server/render-legal.sh --private-test
 #
-# writes pages with fictional values marked PRIVATE-TEST, which Caddy refuses
-# to serve in public mode.
+# writes pages with fictional values marked PRIVATE-TEST to a separate folder,
+# /srv/legal/private-test. Public mode never reads that folder, and the real
+# pages are left as they are.
 # Personal details never enter Git. This script never prints them.
 # LEGAL_BASE (default /srv/legal) is for tests.
 set -euo pipefail
@@ -32,8 +33,10 @@ case "${1:-}" in
   *) die "unknown option $1" ;;
 esac
 
-mkdir -p "$BASE/public"
-chmod 700 "$BASE" "$BASE/public"
+OUT="$BASE/public"
+[ "$TEST" = 0 ] || OUT="$BASE/private-test"
+mkdir -p "$BASE/public" "$BASE/private-test"
+chmod 700 "$BASE" "$BASE/public" "$BASE/private-test"
 if [ "$TEST" = 0 ] && [ ! -e "$IDENTITY" ]; then
   cp "$TEMPLATES/identity.env.example" "$IDENTITY"
   chmod 600 "$IDENTITY"
@@ -72,5 +75,5 @@ for page in "${PAGES[@]}"; do
   printf '%s\n' "$html" >"$work/$page.html"
   chmod 600 "$work/$page.html"
 done
-for page in "${PAGES[@]}"; do mv "$work/$page.html" "$BASE/public/$page.html"; done
-echo "Wrote ${PAGES[*]} to $BASE/public. Check them in a browser once Caddy serves them."
+for page in "${PAGES[@]}"; do mv "$work/$page.html" "$OUT/$page.html"; done
+echo "Wrote ${PAGES[*]} to $OUT. Check them in a browser once Caddy serves them."

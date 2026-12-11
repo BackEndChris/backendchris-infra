@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.." || exit 1
 if [ -e .env ]; then echo "caddy/.env exists; refusing to overwrite it." >&2; exit 1; fi
 # Public mode here (DOMAIN=localhost still uses the internal CA); private mode
 # is tested at the end.
-printf 'DOMAIN=localhost\nACME_EMAIL=test@example.com\nSITE_MODE=public\n' > .env
+printf 'DOMAIN=localhost\nACME_EMAIL=test@example.com\nSITE_MODE=public\nLEGAL_PAGES=test\n' > .env
 # Legal pages rendered from made-up details.
 LEGAL="$(mktemp -d ./legal-test.XXXXXX)"
 printf '%s=Testvalue\n' NAME STREET POSTCODE_CITY COUNTRY EMAIL MAIL_PROVIDER AUTHORITY_NAME AUTHORITY_ADDRESS >"$LEGAL/identity.env"
@@ -22,7 +22,11 @@ LEGAL_BASE="$LEGAL" bash ../server/render-legal.sh >/dev/null || { echo "could n
 # On the server the pages are root's, like Caddy. Here they belong to the test
 # user, and Caddy (without DAC_OVERRIDE) needs them readable.
 chmod 755 "$LEGAL" "$LEGAL/public"; chmod 644 "$LEGAL/public/"*.html
-export LEGAL_DIR="$LEGAL/public"
+# Pages must be readable again after every render.
+readable() { chmod 755 "$LEGAL" "$LEGAL/public" "$LEGAL/private-test"; chmod 644 "$LEGAL"/public/*.html "$LEGAL"/private-test/*.html 2>/dev/null; true; }
+render() { LEGAL_BASE="$LEGAL" bash ../server/render-legal.sh "$@" >/dev/null; local rc=$?; readable; return $rc; }
+readable
+export LEGAL_DIR="$LEGAL/public" LEGAL_TEST_DIR="$LEGAL/private-test"
 cleanup() {
   docker rm -f bc-app1 bc-app2 bc-app3 bc-portfolio >/dev/null 2>&1
   docker compose down -v >/dev/null 2>&1
@@ -81,6 +85,8 @@ for page in impressum datenschutz; do
 done
 t "legal pages carry the security headers" bash -c "curl -skI https://localhost/impressum | grep -qi '^strict-transport-security'"
 t "front page links both legal pages"    bash -c "p=\$(curl -sk https://localhost/); grep -q 'href=\"/impressum\"' <<<\"\$p\" && grep -q 'href=\"/datenschutz\"' <<<\"\$p\""
+render --private-test
+t "fictional pages rendered while public change nothing visitors see" bash -c "p=\$(curl -sk https://localhost/impressum); grep -q Testvalue <<<\"\$p\" && ! grep -q PRIVATE-TEST <<<\"\$p\""
 t "POST is refused"                      test "$(code -X POST https://localhost/)" = 405
 t "unknown host name gets no content over http" test -z "$(curl -s -H 'Host: other.example' http://localhost/)"
 t "unknown host name gets no https"      bash -c "! curl -sk --resolve other.example:443:127.0.0.1 https://other.example/"
@@ -89,6 +95,10 @@ t "configuration proxies to nothing"     bash -c "[ -n \"\$1\" ] && ! grep -q re
 
 echo "== certificate check script"
 CA="$(mktemp ./ca.XXXXXX)"; docker exec caddy-caddy-1 cat /data/caddy/pki/authorities/local/root.crt >"$CA"
+# curl on this host, trusting only that CA (Windows' Schannel also wants a revocation list, which it has none of).
+REVOKE=""; curl --version | grep -q Schannel && REVOKE=--ssl-revoke-best-effort
+verified_curl() { curl -sf $REVOKE --cacert "$CA" https://localhost/; }   # t() discards the body
+t "curl verifies the site with the private CA" verified_curl
 cert_check() { bash ../server/check-cert.sh localhost --connect 127.0.0.1:443 "$@"; }
 t "passes with a trusted, fresh certificate" cert_check --cafile "$CA"
 t "fails on an untrusted certificate"    bash -c "! bash ../server/check-cert.sh localhost --connect 127.0.0.1:443"
@@ -147,8 +157,6 @@ docker compose up -d --force-recreate >/dev/null 2>&1; wait_healthy
 t "serves again once the page is back"   bash -c "curl -skf https://localhost/ >/dev/null"
 
 echo "== private mode: only OWNER_IP is answered"
-LEGAL_BASE="$LEGAL" bash ../server/render-legal.sh --private-test >/dev/null
-chmod 755 "$LEGAL" "$LEGAL/public"; chmod 644 "$LEGAL/public/"*.html
 OWNER=172.30.0.9; STRANGER=172.30.0.10
 # mode <.env lines...>: rewrite .env and recreate Caddy.
 mode() { printf '%s\n' DOMAIN=qual.test ACME_EMAIL=test@example.com "$@" > .env
@@ -194,7 +202,13 @@ refused "OWNER_IP as a range"            SITE_MODE=private OWNER_IP=0.0.0.0/0
 refused "OWNER_IP of 0.0.0.0"            SITE_MODE=private OWNER_IP=0.0.0.0
 refused "empty SITE_MODE"                SITE_MODE= OWNER_IP=$OWNER
 refused "misspelled SITE_MODE"           SITE_MODE=pubic OWNER_IP=$OWNER
+echo PRIVATE-TEST >>"$LEGAL/public/impressum.html"
 refused "public with fictional pages"    SITE_MODE=public
+render
+refused "misspelled LEGAL_PAGES"         SITE_MODE=private OWNER_IP=$OWNER LEGAL_PAGES=reel
+mode SITE_MODE=private OWNER_IP=$OWNER LEGAL_PAGES=real
+t "owner can preview the real pages privately" bash -c "grep -q Testvalue <<<\"\$1\"" _ "$(from $OWNER https://qual.test/impressum)"
+t "a stranger cannot"                          silent https://qual.test/impressum
 refused "public Portfolio does not exist" SITE_MODE=public FRONT=portfolio
 refused "unknown FRONT"                  SITE_MODE=private OWNER_IP=$OWNER FRONT=other
 mode OWNER_IP=$OWNER

@@ -43,6 +43,22 @@
 	vars certificates public
 }
 
+# Where the legal pages come from. Real pages are in /srv/legal; fictional test
+# pages are in a separate folder that public mode never reads, whatever is
+# rendered. In private mode LEGAL_PAGES chooses: "test" (default) or "real".
+(legalroot_public) {
+	root * /srv/legal
+}
+(legalroot_private) {
+	import legalpages_{$LEGAL_PAGES:test}
+}
+(legalpages_test) {
+	root * /srv/legal-test
+}
+(legalpages_real) {
+	root * /srv/legal
+}
+
 # What the main site shows besides the legal pages, from FRONT (default
 # "placeholder"). There is deliberately no public portfolio variant: adding one
 # is the launch, and needs the admin panel first (PRD amendment, 2026-12-10).
@@ -75,7 +91,7 @@
 		# details (server/render-legal.sh). The portfolio only links to them.
 		@legal path /impressum /datenschutz
 		handle @legal {
-			root * /srv/legal
+			import legalroot_{$SITE_MODE:private}
 			try_files {path}.html
 			file_server
 		}

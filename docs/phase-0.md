@@ -316,6 +316,8 @@ This is the first public exposure: the placeholder only. The Portfolio is not de
 
 If anything is wrong: `runbooks/PUBLIC_ROLLBACK.md`.
 
+*Before live implementation (2026-12-11):* fictional pages moved to their own folder, which public mode never reads (they could previously have replaced live pages if rendered while public); browser testing trusts Caddy's authority in one Firefox profile; acceptance procedure covers access restriction and reboot. Local runs: `test_runtime.sh` 94 pass, `test_verify.sh` 59 pass, `test_render_legal.sh` 28 pass.
+
 *Private mode (2026-12-11):* `SITE_MODE` (private by default) and `OWNER_IP`; `render-legal.sh --private-test`; `verify.sh --private`. Verified locally: `test_runtime.sh` 89 pass (strangers get no response over HTTP or HTTPS, also after a restart; wrong settings serve nothing), `test_verify.sh` 57 pass, `test_render_legal.sh` 25 pass. **Not verified:** the server, the Hetzner firewall, a real reboot.
 
 *Templates (2026-12-11):* neutral placeholder; `/impressum` and `/datenschutz` rendered on the server; Caddy refuses to serve without both. Verified locally: `test_runtime.sh` 62 pass, `test_verify.sh` 43 pass, `test_render_legal.sh` 18 pass. Private qualification: see above.

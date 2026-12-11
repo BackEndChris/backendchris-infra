@@ -30,18 +30,26 @@ services:
       - -c
       - |
         stop() { echo "$$*" >&2; exit 1; }
-        for page in impressum datenschutz; do
-          [ -s "/srv/legal/$$page.html" ] || stop "missing legal page: $$page (run server/render-legal.sh)"
-        done
+        dir=/srv/legal
         case "$${SITE_MODE-private}" in
           private)
             echo "$${OWNER_IP-}" | grep -qE '^([0-9]{1,3}\.){3}[0-9]{1,3}$$' && [ "$$OWNER_IP" != 0.0.0.0 ] ||
-              stop "private mode needs OWNER_IP: one IPv4 address" ;;
-          public)
-            found=0; grep -q PRIVATE-TEST /srv/legal/impressum.html /srv/legal/datenschutz.html || found=$$?
-            [ "$$found" = 1 ] || stop "public mode refuses fictional legal pages" ;;
+              stop "private mode needs OWNER_IP: one IPv4 address"
+            case "$${LEGAL_PAGES-test}" in
+              test) dir=/srv/legal-test ;;
+              real) ;;
+              *) stop "LEGAL_PAGES must be test or real" ;;
+            esac ;;
+          public) ;;
           *) stop "SITE_MODE must be private or public" ;;
         esac
+        for page in impressum datenschutz; do
+          [ -s "$$dir/$$page.html" ] || stop "missing legal page: $$page (run server/render-legal.sh)"
+        done
+        if [ "$${SITE_MODE-private}" = public ]; then
+          found=0; grep -q PRIVATE-TEST /srv/legal/impressum.html /srv/legal/datenschutz.html || found=$$?
+          [ "$$found" = 1 ] || stop "public mode refuses fictional legal pages"
+        fi
         exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
     # The only privilege Caddy needs is binding ports 80 and 443.
     security_opt: ["no-new-privileges:true"]
@@ -53,6 +61,8 @@ services:
       - ./site:/srv/site:ro
       # Rendered legal pages, outside Git (server/render-legal.sh).
       - ${LEGAL_DIR:-/srv/legal/public}:/srv/legal:ro
+      # Fictional pages for private qualification. Public mode never reads them.
+      - ${LEGAL_TEST_DIR:-/srv/legal/private-test}:/srv/legal-test:ro
       # Certificates and keys live here. If this volume is lost, Caddy has to
       # request new certificates, and Let's Encrypt rate-limits repeated requests.
       - caddy_data:/data

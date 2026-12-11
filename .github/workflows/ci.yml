@@ -33,7 +33,7 @@ jobs:
         working-directory: caddy
         run: |
           cp .env.example .env
-          export LEGAL_DIR=./site # any existing folder; real pages exist only on the server
+          export LEGAL_DIR=./site LEGAL_TEST_DIR=./site # any existing folder; pages exist only on the server
           docker compose config -q
           docker compose run --rm caddy caddy validate --config /etc/caddy/Caddyfile
           docker compose down -v
