@@ -23,6 +23,8 @@ jobs:
         run: bash server/tests/test_render_legal.sh
       - name: qualify-private.sh tests (stubbed)
         run: bash server/tests/test_qualify_private.sh
+      - name: portfolio-qualify.sh tests (stubbed)
+        run: bash server/tests/test_portfolio_qualify.sh
       - name: install-docker.sh failure handling (stubbed)
         run: bash server/tests/test_install_docker.sh
 

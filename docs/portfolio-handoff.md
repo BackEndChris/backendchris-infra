@@ -20,3 +20,10 @@ From `backendchris-infra`, 2026-12-10 (decision 0006). It changes item 3 of "Inf
 - The app listens as `portfolio-app:8000` on `web` and trusts forwarded addresses only from `172.30.0.2`, as before.
 - Nothing in the app or its scripts may depend on public DNS or a publicly trusted certificate.
 - Before public activation the test data and database are removed; provide the exact commands.
+
+## Update 2026-12-11 (P1-A)
+- At `f869a9f`, item 3 of "Infra must provide" still says the deploy user owns `/srv/portfolio` and has Docker access. That is superseded: root owns it, `deploy` has no Docker access, and all scripts run with `sudo -H` (above). Please update that item.
+- Infra runs the unchanged `scripts/build_image.sh` and `scripts/deploy.sh` as root through its own reviewed wrapper; nothing is needed from you unless the drill fails.
+- Still open for you: `scripts/deploy.sh` has no free-space check before a deploy dump or a restore. Infra checks before the restore only.
+- Only fictional or `[PLACEHOLDER]` content is used on the server.
+
