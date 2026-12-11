@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Tests for server/render-legal.sh with made-up details. Run on Linux:
+#   docker run --rm -v "$PWD:/repo:ro" postgres:18 bash /repo/server/tests/test_render_legal.sh
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+RENDER="$HERE/../render-legal.sh"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+PASSED=0; FAILED=0
+t() { local name="$1"; shift
+  if "$@" >/dev/null 2>&1; then echo "ok    $name"; PASSED=$((PASSED + 1)); else echo "FAIL  $name"; FAILED=$((FAILED + 1)); fi; }
+run() { LEGAL_BASE="$B" bash "$RENDER"; }
+exit_is() { local want="$1" rc=0; shift; "$@" >/dev/null 2>&1 || rc=$?; [ "$rc" = "$want" ]; }
+fresh() { B="$WORK/legal"; rm -rf "$B"; }
+fill() { # test values, including characters that HTML and bash treat specially
+  cat >"$B/identity.env" <<'VALUES'
+NAME=Test & <Person>
+STREET="Beispielweg 1/2"
+POSTCODE_CITY=00000 Beispielstadt
+COUNTRY=Testland
+EMAIL=test@example.com
+MAIL_PROVIDER=Example Mail
+AUTHORITY_NAME=Example Authority
+AUTHORITY_ADDRESS=Example Street 2, 00000 Beispielstadt
+VALUES
+}
+
+fresh; t "first run creates the file and stops"  exit_is 2 run
+t "identity.env is mode 600"                      test "$(stat -c %a "$B/identity.env")" = 600
+t "no pages yet"                                  test ! -e "$B/public/impressum.html"
+t "empty values are refused"                      exit_is 1 run
+t "still no pages"                                test ! -e "$B/public/impressum.html"
+fill; t "renders with complete values"            run
+t "pages are mode 600 in 700 folders"             test "$(stat -c %a "$B" "$B/public" "$B/public/impressum.html" | tr '\n' ' ')" = "700 700 600 "
+t "special characters are escaped"                grep -qF 'Test &amp; &lt;Person&gt;' "$B/public/impressum.html"
+t "quotes around a value are removed"             grep -qF '<br>Beispielweg 1/2<br>' "$B/public/impressum.html"
+t "no placeholder is left"                        bash -c "! grep -q '{{' '$B'/public/*.html"
+t "privacy page names the authority"              grep -qF 'Example Authority' "$B/public/datenschutz.html"
+quiet() { ! run 2>&1 | grep -qE 'Beispiel|example\.com|Person'; }
+t "values are never printed"                      quiet
+cp "$B/public/impressum.html" "$WORK/before"
+sed -i 's/^EMAIL=.*/EMAIL=/' "$B/identity.env"
+t "a later error is refused"                      exit_is 1 run
+t "and leaves the old pages untouched"            cmp -s "$WORK/before" "$B/public/impressum.html"
+fill; printf 'NAME=$(touch %s/ran)\n' "$WORK" >>"$B/identity.env"
+t "a command in a value is not executed"          run
+t "nothing ran"                                   test ! -e "$WORK/ran"
+# The templates in Git must hold placeholders only.
+t "templates take name and address from placeholders" grep -qF '<p>{{NAME}}<br>{{STREET}}<br>{{POSTCODE_CITY}}<br>{{COUNTRY}}</p>' "$HERE/../../legal/impressum.html.template"
+t "the example file holds no values"              bash -c "! grep -qE '^[A-Z_]+=.' '$HERE/../../legal/identity.env.example'"
+
+echo
+echo "$PASSED passed, $FAILED failed"
+[ "$FAILED" -eq 0 ]

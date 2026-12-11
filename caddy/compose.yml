@@ -22,6 +22,15 @@ services:
       - "0.0.0.0:80:80"         # HTTP: only used to redirect to HTTPS and for certificate checks
       - "0.0.0.0:443:443"       # HTTPS
       - "0.0.0.0:443:443/udp"   # HTTP/3
+    # Release gate: nothing is served until both legal pages exist.
+    command:
+      - sh
+      - -c
+      - |
+        for page in impressum datenschutz; do
+          [ -s "/srv/legal/$$page.html" ] || { echo "missing legal page: $$page (run server/render-legal.sh)" >&2; exit 1; }
+        done
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
     # The only privilege Caddy needs is binding ports 80 and 443.
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
@@ -30,6 +39,8 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./site:/srv/site:ro
+      # Rendered legal pages, outside Git (server/render-legal.sh).
+      - ${LEGAL_DIR:-/srv/legal/public}:/srv/legal:ro
       # Certificates and keys live here. If this volume is lost, Caddy has to
       # request new certificates, and Let's Encrypt rate-limits repeated requests.
       - caddy_data:/data

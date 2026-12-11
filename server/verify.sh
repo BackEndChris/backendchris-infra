@@ -8,7 +8,7 @@
 #
 # Paths can be overridden for testing (server/tests/test_verify.sh):
 #   INFRA_DIR (default /srv/infra), ETC_DIR (default /etc),
-#   TRUST_UID (default 0, the required owner of INFRA_DIR)
+#   TRUST_UID (default 0, the required owner of INFRA_DIR), LEGAL_BASE (default /srv/legal)
 
 set -u
 
@@ -16,6 +16,7 @@ DOMAIN="${1:-}"
 INFRA_DIR="${INFRA_DIR:-/srv/infra}"
 ETC_DIR="${ETC_DIR:-/etc}"
 TRUST_UID="${TRUST_UID:-0}"
+LEGAL_BASE="${LEGAL_BASE:-/srv/legal}"
 ADMIN_USER=deploy
 MIN_FREE_KB=$((8 * 1024 * 1024))
 CADDY_CONTAINER=caddy-caddy-1
@@ -113,6 +114,13 @@ check "caddy/.env is mode 600" bash -c \
 check "no .env tracked by git" bash -c \
   "files=\"\$(git -C '$INFRA_DIR' ls-files)\" || exit 1; ! grep -qE '(^|/)\.env$' <<<\"\$files\""
 
+echo "== Legal pages"
+check "legal folder and details are private to root" bash -c \
+  "d=\"\$(stat -c '%u %a' '$LEGAL_BASE')\" || exit 1; f=\"\$(stat -c '%u %a' '$LEGAL_BASE/identity.env')\" || exit 1
+   [ \"\$d\" = '$TRUST_UID 700' ] && [ \"\$f\" = '$TRUST_UID 600' ]"
+check "legal pages rendered with no placeholder" bash -c \
+  "for p in impressum datenschutz; do f='$LEGAL_BASE/public/'\$p.html; [ -s \"\$f\" ] || exit 1; grep -q '{{' \"\$f\"; [ \$? -eq 1 ] || exit 1; done"
+
 echo "== Open ports (public listeners should be 22, 80, 443 only)"
 if LISTENERS="$(ss -Hltnu 2>/dev/null)" && [ -n "$LISTENERS" ]; then
   UNEXPECTED="$(awk '{print $5}' <<<"$LISTENERS" \
@@ -146,6 +154,9 @@ fi
 
 echo "== HTTPS"
 check "https://$DOMAIN answers 200"           bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' https://$DOMAIN)\" = 200 ]"
+for page in impressum datenschutz; do
+  check "https://$DOMAIN/$page answers 200"   bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' https://$DOMAIN/$page)\" = 200 ]"
+done
 check "http redirects to https"               bash -c "curl -sI http://$DOMAIN | grep -qi '^location: https://$DOMAIN'"
 check "www redirects to main domain"          bash -c "curl -sI https://www.$DOMAIN | grep -qi '^location: https://$DOMAIN'"
 check "HSTS header present"                   bash -c "curl -sI https://$DOMAIN | grep -qi '^strict-transport-security'"

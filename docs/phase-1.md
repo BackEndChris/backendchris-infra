@@ -2,7 +2,7 @@
 
 This repo's Phase 1 is the PRD's roadmap phase 2, which the portfolio repo calls its "Phase 1". It covers only the **infrastructure side**. The app is built and recorded in `backendchris-portfolio` (integration contract: its `docs/infra-handoff.md`, read at `f869a9f`).
 
-Starts after Phase 0 closes. **No public launch** in this phase: the PRD gates it on the admin panel. Caddy keeps serving the placeholder.
+Starts after Phase 0 closes (a private qualification before that is proposed in `docs/private-qualification.md`, not approved). **No public launch** in this phase: the PRD gates it on the admin panel. Caddy keeps serving the placeholder.
 
 ## Milestones
 

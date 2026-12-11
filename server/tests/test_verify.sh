@@ -44,7 +44,7 @@ stub ss          '[ "${T_SS-}" = FAIL ] && exit 1; printf "%s\n" "$T_SS"'
 stub curl '
 for a in "$@"; do last="$a"; done
 case "$*" in
-  *"%{http_code}"*) printf "%s" "$T_HTTP_CODE";;
+  *"%{http_code}"*) case "$*" in */impressum|*/datenschutz) printf "%s" "$T_LEGAL_CODE";; *) printf "%s" "$T_HTTP_CODE";; esac;;
   *"-sI http://"*)  printf "HTTP/1.1 308 Permanent Redirect\r\nLocation: https://%s/\r\n" "$T_DOMAIN";;
   *"-sI https://www."*) printf "HTTP/2 301\r\nlocation: https://%s/\r\n" "$T_DOMAIN";;
   *"-sI https://"*) printf "HTTP/2 200\r\nstrict-transport-security: max-age=31536000\r\n";;
@@ -72,7 +72,10 @@ good_env() {
   export T_HARDENING='["no-new-privileges:true"] ["ALL"] ["CAP_NET_BIND_SERVICE"]'
   export T_NETSTAT='tcp 0 0 127.0.0.1:2019 0.0.0.0:* LISTEN'
   export T_GIT=$'README.md\ncaddy/.env.example\ncaddy/compose.yml'
-  export T_SS="$GOOD_SS" T_HTTP_CODE=200
+  export T_SS="$GOOD_SS" T_HTTP_CODE=200 T_LEGAL_CODE=200
+  LEGAL="$WORK/legal"; rm -rf "$LEGAL"; mkdir -p "$LEGAL/public"; chmod 700 "$LEGAL"
+  echo 'NAME=x' >"$LEGAL/identity.env"; chmod 600 "$LEGAL/identity.env"
+  echo '<p>x</p>' >"$LEGAL/public/impressum.html"; echo '<p>x</p>' >"$LEGAL/public/datenschutz.html"
   export T_DIG='' T_A=203.0.113.7 T_AAAA='' T_AAAA_WWW=''
   INFRA="$WORK/infra"; rm -rf "$INFRA"; mkdir -p "$INFRA/caddy"
   cp "$HERE/../../caddy/compose.yml" "$INFRA/caddy/compose.yml"
@@ -89,7 +92,7 @@ good_env() {
 }
 
 PASSED=0; FAILED=0
-run_verify() { INFRA_DIR="$INFRA" ETC_DIR="$ETC" TRUST_UID="$(command id -u)" PATH="$STUBS:$PATH" bash "$VERIFY" "$T_DOMAIN" 2>&1; }
+run_verify() { INFRA_DIR="$INFRA" ETC_DIR="$ETC" TRUST_UID="$(command id -u)" LEGAL_BASE="$LEGAL" PATH="$STUBS:$PATH" bash "$VERIFY" "$T_DOMAIN" 2>&1; }
 # case "<name>" "<expected FAIL line, or empty for none>" <expected exit code>
 case_() {
   local name="$1" expect="$2" code="$3" out rc
@@ -152,6 +155,12 @@ good_env; T_NETSTAT='tcp 0 0 :::2019 :::* LISTEN'
                                               case_ "admin API on all addresses"               "caddy admin API listens on loopback only" 1
 good_env; T_NETSTAT='';                       case_ "no admin listener found"                  "caddy admin API listens on loopback only" 1
 good_env; T_NETSTAT=FAIL;                     case_ "netstat fails"                            "caddy admin API listens on loopback only" 1
+
+good_env; chmod 644 "$LEGAL/identity.env";    case_ "legal details readable by others"      "legal folder and details are private" 1
+good_env; rm "$LEGAL/public/datenschutz.html"; case_ "privacy page missing"                    "legal pages rendered" 1
+good_env; echo '{{NAME}}' >"$LEGAL/public/impressum.html"
+                                              case_ "placeholder left in a page"               "legal pages rendered" 1
+good_env; T_LEGAL_CODE=404;                   case_ "legal pages not served"                   "https://example.test/impressum answers 200" 2
 
 if ! command -v dig >/dev/null 2>&1; then
   rm -f "$STUBS/dig"

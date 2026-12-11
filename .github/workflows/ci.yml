@@ -19,6 +19,8 @@ jobs:
           find . -name '*.sh' -not -path './.git/*' -print0 | xargs -0 -n1 bash -n
       - name: verify.sh tests (stubbed, no server needed)
         run: bash server/tests/test_verify.sh
+      - name: render-legal.sh tests
+        run: bash server/tests/test_render_legal.sh
       - name: install-docker.sh failure handling (stubbed)
         run: bash server/tests/test_install_docker.sh
 
@@ -31,6 +33,7 @@ jobs:
         working-directory: caddy
         run: |
           cp .env.example .env
+          export LEGAL_DIR=./site # any existing folder; real pages exist only on the server
           docker compose config -q
           docker compose run --rm caddy caddy validate --config /etc/caddy/Caddyfile
           docker compose down -v

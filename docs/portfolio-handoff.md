@@ -11,3 +11,4 @@ From `backendchris-infra`, 2026-12-10 (decision 0006). It changes item 3 of "Inf
 - Compose creates `portfolio_backend` from `10.200.0.0/16`. `web` and Caddy's `172.30.0.2` are unchanged.
 - Cleanup must keep the images named in `state/current` and `state/previous`.
 - Caddy moves from 2.10.2 to `2.11.9-alpine` (pinned by digest in `caddy/compose.yml`). Rehearse against that version; 2.11.6 added default idle timeouts and a 16 KiB request header limit.
+- Caddy serves `/impressum` and `/datenschutz` from private files on the server, also after the launch. The Portfolio links to both (footer) and holds no controller name or address. Its `/privacy` page and the infra privacy notice must be reconciled before launch.

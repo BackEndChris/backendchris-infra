@@ -13,11 +13,20 @@ export MSYS_NO_PATHCONV=1   # Git Bash on Windows: don't rewrite container paths
 cd "$(dirname "$0")/.." || exit 1
 if [ -e .env ]; then echo "caddy/.env exists; refusing to overwrite it." >&2; exit 1; fi
 printf 'DOMAIN=localhost\nACME_EMAIL=test@example.com\n' > .env
+# Legal pages rendered from made-up details.
+LEGAL="$(mktemp -d ./legal-test.XXXXXX)"
+printf '%s=Testvalue\n' NAME STREET POSTCODE_CITY COUNTRY EMAIL MAIL_PROVIDER AUTHORITY_NAME AUTHORITY_ADDRESS >"$LEGAL/identity.env"
+LEGAL_BASE="$LEGAL" bash ../server/render-legal.sh >/dev/null || { echo "could not render test pages" >&2; rm -rf "$LEGAL" .env; exit 1; }
+# On the server the pages are root's, like Caddy. Here they belong to the test
+# user, and Caddy (without DAC_OVERRIDE) needs them readable.
+chmod 755 "$LEGAL" "$LEGAL/public"; chmod 644 "$LEGAL/public/"*.html
+export LEGAL_DIR="$LEGAL/public"
 cleanup() {
   docker rm -f bc-app1 bc-app2 bc-app3 >/dev/null 2>&1
   docker compose down -v >/dev/null 2>&1
   docker network rm web >/dev/null 2>&1
   rm -f .env
+  rm -rf "$LEGAL"
 }
 trap cleanup EXIT
 P=0; F=0
@@ -62,9 +71,14 @@ t "but not the admin API port"           no_admin
 echo "== only the placeholder is served"
 t "site folder holds only index.html"    test "$(ls -A site)" = index.html
 code() { curl -sk --path-as-is -o /dev/null -w '%{http_code}' "$@"; }
-for path in /.env /Caddyfile /compose.yml /data/ /config/ /portfolio /admin /../etc/passwd /%2e%2e/etc/passwd; do
+for path in /.env /identity.env /impressum.html /legal/ /Caddyfile /compose.yml /data/ /config/ /portfolio /admin /../etc/passwd /%2e%2e/etc/passwd; do
   t "$path is not served"                bash -c "c=\$(curl -sk --path-as-is -o /dev/null -w '%{http_code}' 'https://localhost$path'); [ \"\$c\" = 404 ] || [ \"\$c\" = 400 ]"
 done
+for page in impressum datenschutz; do
+  t "/$page is served with the filled-in details" bash -c "curl -sk https://localhost/$page | grep -q Testvalue"
+done
+t "legal pages carry the security headers" bash -c "curl -skI https://localhost/impressum | grep -qi '^strict-transport-security'"
+t "front page links both legal pages"    bash -c "p=\$(curl -sk https://localhost/); grep -q 'href=\"/impressum\"' <<<\"\$p\" && grep -q 'href=\"/datenschutz\"' <<<\"\$p\""
 t "POST is refused"                      test "$(code -X POST https://localhost/)" = 405
 t "unknown host name gets no content over http" test -z "$(curl -s -H 'Host: other.example' http://localhost/)"
 t "unknown host name gets no https"      bash -c "! curl -sk --resolve other.example:443:127.0.0.1 https://other.example/"
@@ -81,7 +95,7 @@ t "fails with nothing listening"         bash -c "! bash ../server/check-cert.sh
 rm -f "$CA"
 
 echo "== HTTP behaviour"
-t "https://localhost answers 200 with placeholder" bash -c "curl -sk https://localhost/ | grep -q 'Coming soon'"
+t "https://localhost answers 200 with placeholder" bash -c "curl -sk https://localhost/ | grep -q 'Nothing to see here yet'"
 H="$(curl -skI https://localhost/)"
 t "HSTS header present"                  bash -c "grep -qi '^strict-transport-security: max-age=31536000' <<<\"$H\""
 t "X-Frame-Options DENY"                 bash -c "grep -qi '^x-frame-options: DENY' <<<\"$H\""
@@ -120,6 +134,15 @@ t "same certificate after restart"       test "$(serial)" = "$S1"
 docker compose up -d --force-recreate >/dev/null 2>&1; wait_healthy
 t "container was replaced"               test "$(id_of)" != "$I1"
 t "same certificate after replacement"   test "$(serial)" = "$S1"
+
+echo "== release gate: no legal pages, no site"
+mv "$LEGAL/public/datenschutz.html" "$LEGAL/datenschutz.keep"
+docker compose up -d --force-recreate >/dev/null 2>&1; sleep 5
+t "nothing is served without the privacy page" bash -c "! curl -skf --max-time 5 https://localhost/"
+t "the log says why"                     bash -c "docker compose logs caddy 2>&1 | grep -q 'missing legal page: datenschutz'"
+mv "$LEGAL/datenschutz.keep" "$LEGAL/public/datenschutz.html"
+docker compose up -d --force-recreate >/dev/null 2>&1; wait_healthy
+t "serves again once the page is back"   bash -c "curl -skf https://localhost/ >/dev/null"
 
 echo
 echo "$P passed, $F failed"

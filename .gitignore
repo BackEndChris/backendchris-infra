@@ -8,3 +8,6 @@
 *.log
 .DS_Store
 Thumbs.db
+# Real legal details never enter Git
+identity.env
+legal-test.*/

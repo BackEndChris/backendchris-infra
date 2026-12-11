@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Impressum – backendchris.dev</title>
+  <meta name="robots" content="noindex">
+  <style>
+    body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: #111; background: #fff; }
+    main { max-width: 40rem; margin: 3rem auto; padding: 0 1.5rem; overflow-wrap: anywhere; }
+    h1 { font-size: 1.5rem; }
+    h2 { font-size: 1.1rem; margin-top: 2rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Impressum</h1>
+    <p>Angaben gemäß § 5 DDG und § 18 Abs. 1 MStV</p>
+    <p>{{NAME}}<br>{{STREET}}<br>{{POSTCODE_CITY}}<br>{{COUNTRY}}</p>
+    <h2>Kontakt</h2>
+    <p>E-Mail: {{EMAIL}}</p>
+    <h2 lang="en">Legal notice</h2>
+    <p lang="en">The person named above is responsible for this website.</p>
+    <p><a href="/">Startseite</a> · <a href="/impressum">Impressum</a> · <a href="/datenschutz">Datenschutz</a></p>
+  </main>
+</body>
+</html>

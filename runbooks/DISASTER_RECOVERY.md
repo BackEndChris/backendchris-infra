@@ -12,6 +12,7 @@
 - The latest off-server backups (location: _filled in during Phase 1_).
 - A secure copy of every `.env` file (for example in a password manager):
   - `/srv/infra/caddy/.env`
+  - `/srv/legal/identity.env` (rebuild the pages with `server/render-legal.sh`)
   - `/srv/portfolio/.env` _(Phase 1)_
   - `/srv/pokemon-api/.env` _(Phase 4)_
   - `/srv/routewise/.env` _(Phase 4)_

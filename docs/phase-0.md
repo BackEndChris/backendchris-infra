@@ -302,17 +302,20 @@ This is the first public exposure: the placeholder only. The Portfolio is not de
 *Critical review:* Caddy still runs as root inside its container, with one capability; a non-root user is possible later. The certificate check is manual. A digest pin means upgrades are deliberate and manual. The server keeps the old 2.10.2 image from the M0.5 log test; remove it after the update. Before activation: the decisions in `docs/privacy-placeholder.md`. CI passed on `dd5b591`.
 
 *Activation procedure (not approved):*
-1. Legal decisions made, AVV concluded. If pages are published: templates and a read-only mount are added first (repository change, tested, pushed).
+1. Legal decisions made, AVV concluded. Templates, renderer and Caddy routes are prepared (`legal/`, `server/render-legal.sh`).
 2. Server: `sudo -H git -C /srv/infra fetch`, then `checkout --detach <reviewed commit>`.
 3. Cloudflare: `A @` and `A www`, DNS only, TTL 300, no AAAA. Claude confirms with public lookups.
-4. Server, in `/srv/infra/caddy`: `sudo install -m 600 .env.example .env`, edit it, validate, `sudo -H docker compose up -d`, watch the logs.
+4. Server: run `render-legal.sh`, fill in `/srv/legal/identity.env`, run it again. Then in `/srv/infra/caddy`: `sudo install -m 600 .env.example .env`, edit it, validate, `sudo -H docker compose up -d`, watch the logs.
 5. `sudo -H bash /srv/infra/server/verify.sh backendchris.dev`; Claude runs `check-cert.sh` and outside probes.
 6. Restart and `up -d --force-recreate`; Claude confirms the same certificate serial.
 7. `sudo -H docker image rm caddy:2.10.2-alpine`.
 
 If anything is wrong: `runbooks/PUBLIC_ROLLBACK.md`.
 
+*Templates (2026-12-11):* neutral placeholder; `/impressum` and `/datenschutz` rendered on the server; Caddy refuses to serve without both. Verified locally: `test_runtime.sh` 62 pass, `test_verify.sh` 43 pass, `test_render_legal.sh` 18 pass. Private qualification before public activation: `docs/private-qualification.md` (not approved).
+
 **0.6 DNS and Caddy**
+- [ ] `/impressum` and `/datenschutz` answer 200 with your details, which you have checked and approved for publication.
 - [ ] Cloudflare 2FA and auto-renew confirmed (done 2026-12-11); imprint, privacy and AVV decisions made (`docs/privacy-placeholder.md`).
 - [ ] `verify.sh` Caddy checks pass: pinned image, hardening, admin API on loopback.
 - [ ] `check-cert.sh backendchris.dev` prints two `PASS` lines.

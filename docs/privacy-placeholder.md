@@ -24,25 +24,32 @@ No cookies, device storage, analytics, forms, access log or third-party resource
 | Data protection officer | Not required for one private person | General knowledge, not checked |
 | Processor contract (AVV, Art. 28) with Hetzner | **Required** if DSGVO applies, since Hetzner hosts the visitors' IP data. Hetzner's terms (v2.0.1, section 6.2): not concluded automatically; offered through the customer account | Terms verified; exact menu path not |
 
-## Information needed for the pages
-- Full name of the controller.
-- Postal address where documents can be served.
-- A contact email address, preferably one used only for this.
-- Fixed facts: host Hetzner Online GmbH, Industriestr. 25, 91710 Gunzenhausen; error logs up to 15 days; security logs longer; the data protection authority of the owner's federal state.
+## Open question: imprint duty for a job-seeking portfolio
+**Not settled.** No court decision or official guidance was found for a private person's portfolio used to look for work.
 
-## Keeping personal details out of Git
-Not built yet. The imprint and privacy pages would be written on the server into a root-owned folder outside the clone, mounted read-only into Caddy; the repository would hold only templates with placeholders. They are public on the website itself.
+| For a duty | Against |
+| --- | --- |
+| `§18(1) MStV` exempts only purely personal or family purposes; presenting yourself to employers is arguably neither | Nothing is sold and no service is offered for payment |
+| A portfolio advertises your professional services in a broad sense (`§5 DDG`, "geschäftsmäßig") | `§5 DDG` speaks of services usually offered for payment |
 
-## Draft privacy notice (placeholders only)
-> **Datenschutz / Privacy.** Controller: [name], [address], [email]. This page sets no cookies and uses no analytics. It is hosted on a server of Hetzner Online GmbH, Gunzenhausen, Germany, which processes data on my behalf. To deliver the page the server processes your IP address. If an error occurs, your IP address and the request may be logged for up to 15 days to keep the site secure and working (legitimate interest, Art. 6(1)(f) DSGVO). You may request access, rectification, erasure or restriction, object to this processing, and complain to a data protection authority: [authority, address].
+- Working assumption until you decide or get advice: publish name and a serviceable address (the cautious course).
+- The neutral placeholder weakens the "professional" argument but does not settle the `MStV` question, and the privacy notice is needed either way.
+- **Revisit before the portfolio launch**, when the content clearly addresses employers. Advice from a lawyer or the Verbraucherzentrale would settle it.
 
-A German version is needed as well.
+## How the pages are built
+- Templates with placeholders: `legal/*.html.template` (German, with a short English summary).
+- Your details: `/srv/legal/identity.env` on the server only (`root`, 600), written by you. Rendered by `server/render-legal.sh` into `/srv/legal/public` (`root` only).
+- Caddy serves `/impressum` and `/datenschutz`, and will not start without both. After the launch it keeps serving them, so the Portfolio only links to them: one source for the details.
+- The privacy text covers the placeholder only. Before the launch it must also cover what the Portfolio processes, and be reconciled with the Portfolio's own `/privacy` page.
+- The privacy page states that Hetzner processes data on your behalf: **conclude the AVV before activation.**
+- Rendered pages are public once the site is. Publishing your details needs your explicit approval at activation.
 
 ## Open decisions (owner)
-1. Imprint: publish name and address; or an imprint service address (paid, and verify first that it is acceptable); or postpone public activation; or accept the risk with a neutral page.
-2. Contact email address.
-3. Keep "Backend developer portfolio" on the placeholder, or use neutral text.
-4. Conclude the AVV in the Hetzner account.
-5. Certificate contact email: use the dedicated address, or leave it out and lose the ZeroSSL fallback.
+1. Imprint address: your own; or a service address (paid, verify first that it is acceptable); or postpone public activation.
+2. Contact email address, and its provider.
+3. Conclude the AVV in the Hetzner account (you are doing this).
+4. Certificate contact email: a dedicated address, or none and no ZeroSSL fallback.
+
+Decided 2026-12-11: neutral placeholder text.
 
 Sources: gesetze-bayern.de (`MStV §18`), gesetze-im-internet.de (`DDG §5`, `TDDDG §25`), gdpr-info.eu (a copy of the DSGVO), hetzner.com/legal/terms-and-conditions, letsencrypt.org/2025/06/26.

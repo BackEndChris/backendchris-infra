@@ -32,8 +32,21 @@
 {$DOMAIN} {
 	import security_headers
 	encode zstd gzip
-	root * /srv/site
-	file_server
+
+	# Impressum and privacy notice, rendered on the server from private details
+	# (server/render-legal.sh). Caddy keeps serving them after the launch, so the
+	# portfolio only links to /impressum and /datenschutz.
+	@legal path /impressum /datenschutz
+	handle @legal {
+		root * /srv/legal
+		try_files {path}.html
+		file_server
+	}
+
+	handle {
+		root * /srv/site
+		file_server
+	}
 }
 
 # www goes to the main domain, so there is only one address to share.

@@ -167,9 +167,17 @@ The `pokemon` and `routewise` A records are added in Phase 4. Raise the TTL to 3
 
 ## 10. Start Caddy
 
+**First, the legal pages** (`docs/privacy-placeholder.md`). Caddy will not start without them:
+
+```bash
+sudo -H bash /srv/infra/server/render-legal.sh   # first run creates /srv/legal/identity.env
+sudo nano /srv/legal/identity.env                 # your details; they stay on the server
+sudo -H bash /srv/infra/server/render-legal.sh
+```
+
 ```bash
 cd /srv/infra/caddy
-sudo cp .env.example .env && sudo chmod 600 .env
+sudo install -m 600 .env.example .env
 sudo nano .env                         # set DOMAIN and ACME_EMAIL
 sudo -H docker compose run --rm caddy caddy validate --config /etc/caddy/Caddyfile
 sudo -H docker compose up -d
