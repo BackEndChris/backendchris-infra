@@ -95,7 +95,7 @@ Command line, verification on: `curl.exe --ssl-revoke-best-effort --cacert root.
 | 10 | `sudo reboot`, then step 7's check and the phone check again | You |
 | 11 | Repeat the owner checks, record all results in `docs/phase-0.md` | Claude |
 
-Step 6, Remote Ubuntu. `server/qualify-private.sh` is reviewed, root-owned and tested (`server/tests/test_qualify_private.sh`). It runs only if the checkout is exactly the approved commit and clean, the address is a single public IPv4, ports 80/443 are free, and it stops at the first failure. It also works for an IP change (pass the new address). It never touches DNS or the firewall.
+Step 6, Remote Ubuntu. `server/qualify-private.sh` is reviewed, root-owned and tested (`server/tests/test_qualify_private.sh`). It runs only if the checkout is exactly the approved commit and clean, the address is a single public IPv4, ports 80/443 are free, and it stops at the first failure. It also works for an IP change (pass the new address). It never touches DNS or the firewall. It validates the Caddyfile with the new settings in a throwaway container that has no network (a `docker compose run` one-off would claim Caddy's fixed address `172.30.0.2` and fail with "Address already in use" while Caddy runs; found 2026-12-12 on the first IP-change rerun), and installs the new `.env` only after that passes.
 ```bash
 sudo -H bash /srv/infra/server/qualify-private.sh --owner-ip <YOUR_IPV4> --commit <FULL_SHA>
 ```

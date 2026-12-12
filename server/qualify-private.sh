@@ -82,19 +82,36 @@ bash "$INFRA_DIR/server/render-legal.sh" --private-test || die "rendering the te
 step "Private configuration (.env, mode 600)"
 [ -f .env ] || install -m 600 .env.example .env || die "cannot create .env"
 chmod 600 .env
+# Build the new settings in a candidate file and validate them BEFORE touching
+# the live .env, so a failed validation changes nothing.
+cand="$(mktemp "$CADDY_DIR/.env.candidate.XXXXXX")" || die "cannot create a candidate .env"
+trap 'rm -f "$cand"' EXIT
+cp .env "$cand" && chmod 600 "$cand" || die "cannot prepare the candidate .env"
 set_var() { # set_var KEY VALUE: replace the active line, or append it
-  if grep -qE "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else printf '%s=%s\n' "$1" "$2" >>.env; fi
+  if grep -qE "^$1=" "$cand"; then sed -i "s|^$1=.*|$1=$2|" "$cand"; else printf '%s=%s\n' "$1" "$2" >>"$cand"; fi
 }
 set_var SITE_MODE private
 set_var OWNER_IP "$OWNER_IP"
-grep -qx "SITE_MODE=private" .env || die ".env does not say SITE_MODE=private"
-grep -qx "OWNER_IP=$OWNER_IP" .env || die ".env does not hold the given OWNER_IP"
-DOMAIN="$(sed -n 's/^DOMAIN=//p' .env | tail -n 1)"
+grep -qx "SITE_MODE=private" "$cand" || die "candidate .env does not say SITE_MODE=private"
+grep -qx "OWNER_IP=$OWNER_IP" "$cand" || die "candidate .env does not hold the given OWNER_IP"
+DOMAIN="$(sed -n 's/^DOMAIN=//p' "$cand" | tail -n 1)"
 [ -n "$DOMAIN" ] || die "DOMAIN is empty in .env"
+
+step "Validate the Caddyfile with the new settings"
+# Not 'docker compose run': that container would claim Caddy's fixed address on
+# the web network, which the running Caddy holds ("Address already in use").
+# A throwaway container with no network at all needs no address and cannot
+# touch the live one; it only parses the Caddyfile with the candidate settings.
+image="$(docker compose config --images 2>/dev/null | head -n 1)"
+[ -n "$image" ] || die "cannot determine the Caddy image"
+docker run --rm --network none --env-file "$cand" \
+  -v "$CADDY_DIR/Caddyfile:/etc/caddy/Caddyfile:ro" "$image" \
+  caddy validate --config /etc/caddy/Caddyfile || die "Caddyfile did not validate"
+mv -f "$cand" .env || die "cannot install the new .env"
+chmod 600 .env
 echo "SITE_MODE=private, OWNER_IP set, DOMAIN=$DOMAIN"
 
-step "Validate and start Caddy"
-docker compose run --rm caddy caddy validate --config /etc/caddy/Caddyfile || die "Caddyfile did not validate"
+step "Start (or recreate) Caddy"
 docker compose up -d || die "docker compose up failed"
 up=0
 for _ in $(seq 1 "$WAIT"); do

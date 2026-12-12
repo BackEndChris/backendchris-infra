@@ -22,12 +22,20 @@ stub ss      'printf "%s" "${T_SS-}"'
 stub docker  '
 [ "$1" = inspect ] && { echo "${T_HEALTH-healthy}"; exit 0; }
 echo "docker $*" >>"$CALLS"
+if [ "$1" = run ]; then # plain docker run: validation container, no network, so no address clash
+  case " $* " in *" --network none "*) ;; *) echo "validation must use --network none" >&2; exit 1 ;; esac
+  for a in "$@"; do case "$a" in --env-file) grab=1 ;; *) [ "${grab-0}" = 1 ] && { cp "$a" "$CALLS.envfile"; grab=0; } ;; esac; done
+  exit "${T_VALIDATE_RC-0}"
+fi
 [ "$1" = compose ] || exit 1
 shift
 case "$1" in
   version) exit "${T_NOCOMPOSE-0}" ;;
+  config) echo "caddy:test-image@sha256:abc"; exit 0 ;;
   ps) if [ "$2" = -q ]; then echo cid123; else [ -e "$RUNNING" ] && echo caddy; fi; exit 0 ;;
-  run) exit "${T_VALIDATE_RC-0}" ;;
+  # A compose one-off container would take the fixed address the running Caddy holds.
+  run) if [ -e "$RUNNING" ]; then echo "Error response from daemon: failed to set up container networking: Address already in use" >&2; exit 1; fi
+       exit "${T_VALIDATE_RC-0}" ;;
   up) [ "${T_NOSTART-0}" = 1 ] || : >"$RUNNING"; exit "${T_UP_RC-0}" ;;
   logs) echo "gate says no"; exit 0 ;;
   exec) printf "%s\n" "${T_CERT-}"; exit 0 ;;
@@ -60,13 +68,15 @@ t "complete run succeeds"                         exit_is 0 good
 t "renders only the fictional pages"              called "render --private-test"
 t ".env is mode 600"                              test "$(stat -c %a "$I/caddy/.env")" = 600
 t ".env holds private mode and the address"       bash -c "grep -qx SITE_MODE=private '$I/caddy/.env' && grep -qx OWNER_IP=198.51.100.23 '$I/caddy/.env'"
-t "caddy was validated, then started"             bash -c "grep -n 'compose run' '$CALLS' | head -1 | cut -d: -f1 | { read a; grep -n 'compose up' '$CALLS' | head -1 | cut -d: -f1 | { read b; [ \"\$a\" -lt \"\$b\" ]; }; }"
+t "caddy was validated, then started"             bash -c "grep -n 'docker run' '$CALLS' | head -1 | cut -d: -f1 | { read a; grep -n 'compose up' '$CALLS' | head -1 | cut -d: -f1 | { read b; [ \"\$a\" -lt \"\$b\" ]; }; }"
 t "verify.sh ran in private mode"                 called "verify qual.test --private"
 t "certificate exported, mode 644"                test "$(stat -c %a "$H/bc-qual-root.crt")" = 644
 t "no temporary file left in home"                bash -c "[ -z \"\$(ls -A '$H' | grep -v '^bc-qual-root.crt$')\" ]"
 
 fresh; good >/dev/null 2>&1; : >"$CALLS"
 t "re-run succeeds while caddy runs"              exit_is 0 run --owner-ip 203.0.113.7 --commit "$GOOD"
+t "re-run validated without a compose one-off"    bash -c "! grep -q 'compose run' '$CALLS'; grep -q '^docker run .*--network none' '$CALLS'"
+t "re-run validated the NEW address"              grep -qx OWNER_IP=203.0.113.7 "$CALLS.envfile"
 t "re-run updates the address"                    grep -qx OWNER_IP=203.0.113.7 "$I/caddy/.env"
 t "re-run keeps the other lines"                  grep -qx DOMAIN=qual.test "$I/caddy/.env"
 
@@ -100,6 +110,12 @@ t "  and no .env was written"                     test ! -e "$I/caddy/.env"
 fresh; T_VALIDATE_RC=1; export T_VALIDATE_RC
 t "invalid Caddyfile stops"                       exit_is 1 good
 t "  and nothing was started"                     not_started
+t "  and the new address was not installed"         bash -c "! grep -qx OWNER_IP=198.51.100.23 '$I/caddy/.env'"
+fresh; good >/dev/null 2>&1; cp "$I/caddy/.env" "$WORK/env.before"; T_VALIDATE_RC=1; export T_VALIDATE_RC; : >"$CALLS"
+t "invalid Caddyfile on re-run stops"             exit_is 1 run --owner-ip 203.0.113.7 --commit "$GOOD"
+t "  and the live .env keeps the old address"      cmp -s "$WORK/env.before" "$I/caddy/.env"
+t "  and caddy was not recreated"                  not_started
+t "  and no candidate file is left"                bash -c "[ -z \"\$(ls -A '$I/caddy' | grep candidate)\" ]"
 fresh; T_UP_RC=1; export T_UP_RC
 t "failed compose up stops"                       exit_is 1 good
 t "  and verify.sh did not run"                   bash -c "! grep -q '^verify' '$CALLS'"
