@@ -174,7 +174,8 @@ These stay unticked in P1-B until the live run produces evidence, and some remai
 - **`check` (22:36 UTC), from its log:** 17 PASS, 0 FAIL, including `/ready`, the `PRIVATE-TEST` pages and the `[PLACEHOLDER]` seed.
 - **`measure` (22:36 to 22:41 UTC), 300 s idle, 44 samples, recomputed from the raw CSV:** host memory 573 to 603 MB, swap 0, load 0.01 to 0.48, disk 5,686 MB used / 30,839 MB free; app 111 MiB peak (CPU peak 53%, mean 8%), db 75 MiB (15%, mean 4%), Caddy 60 MiB (5%). Matches the script's summary.
 - **Phone on mobile data, Wi-Fi off (owner-reported):** nothing answers.
-- **`0.0.0.0` in the app log (2 occurrences, owner-reported):** the only address besides the owner's, Caddy's and loopback. The lines themselves were not read (`deploy` cannot read the journal, and that is not changed). Consistent with uvicorn's startup line (`--host 0.0.0.0`): the informational count was 1 before the reboot and 2 after that one restart. **Inferred, not read.** The `visitor` stage should exclude `0.0.0.0` in its next revision.
+- **`0.0.0.0` in the app log (2 occurrences):** confirmed by the owner, who read the lines: both are Uvicorn startup messages (one per start: the restore's recreate and the reboot), not requests. The `visitor` stage should exclude `0.0.0.0` in its next revision.
+- **Route removed (`route --off`, 2026-12-12 22:51 UTC):** `ROUTE STAGE COMPLETE`, 18 PASS and no FAIL in the log. Checked independently from the owner's PC: `/` serves the placeholder again, `/ready` and `/privacy` 404, `/impressum` and `/datenschutz` 200 from Caddy; pins unchanged; only 22/80/443 listening. The app containers keep running, reachable only inside the server.
 
 **P1-B acceptance.** Full drill, refused restore, restore equality, legal route contract, visitor address, reboot persistence, private access and resource measurement: **passed on the real server**.
 
@@ -186,7 +187,7 @@ These stay unticked in P1-B until the live run produces evidence, and some remai
 5. No outside scan from a stranger's address beyond the phone test.
 6. Public release gates unchanged: real legal pages and legal verification, the privacy notice matching actual logging (ADR 0008), public DNS and certificates, external monitoring, app release check (28 problems with fictional content), admin panel.
 7. Maintenance: gnupg, `landscape-common`, `tmux` updates pending; 15-day log retention check on or after 2026-12-26; `fail2ban` not installed; delete the Firefox qualification profile when private qualification ends.
-8. Temporary route: `FRONT=portfolio` is still set; removal (`route --off`) is the remaining step of the P1-B plan unless the owner keeps it.
+8. The temporary route is removed; `SITE_MODE=private` stays, so Caddy still answers only the owner.
 
 - Observation, not a defect: `qualify-private.sh` runs `git status` under umask 077, so `/srv/infra/.git/index` is readable by root only and `deploy` cannot run `git status` there (`rev-parse` works). Stricter than needed, no effect on root-run scripts.
 
