@@ -177,6 +177,8 @@ These stay unticked in P1-B until the live run produces evidence, and some remai
 - **`0.0.0.0` in the app log (2 occurrences):** confirmed by the owner, who read the lines: both are Uvicorn startup messages (one per start: the restore's recreate and the reboot), not requests. The `visitor` stage should exclude `0.0.0.0` in its next revision.
 - **Route removed (`route --off`, 2026-12-12 22:51 UTC):** `ROUTE STAGE COMPLETE`, 18 PASS and no FAIL in the log. Checked independently from the owner's PC: `/` serves the placeholder again, `/ready` and `/privacy` 404, `/impressum` and `/datenschutz` 200 from Caddy; pins unchanged; only 22/80/443 listening. The app containers keep running, reachable only inside the server.
 
+**P1-B formally closed 2026-12-13:** CI passed on `016676c` (run 49037000436), which holds the complete results. P1-C is proposed only; no implementation has started.
+
 **P1-B acceptance.** Full drill, refused restore, restore equality, legal route contract, visitor address, reboot persistence, private access and resource measurement: **passed on the real server**.
 
 **Limitations carried forward**
