@@ -52,7 +52,7 @@ Covers 1.1 to 1.3 with fictional data only (`content/seed.yaml` holds `[PLACEHOL
 | Phone on mobile data: nothing answers | No | You |
  All stages sample CPU, memory, swap, disk and per-container usage every 5 s into `~/p1a-results`, with peaks summarised.
 
-**Acceptance (P1-A), closed 2026-12-12 on the real server against Portfolio `f869a9f` and infra `f8d4317` (both pins unchanged throughout)**
+**Acceptance (P1-A). Formally closed 2026-12-12: CI passed on the closing commit `30d4134` (run 49010473945). Verified on the real server against Portfolio `f869a9f` and infra `f8d4317` (both pins unchanged throughout)**
 - [x] Handoff reconciled (table above); findings relayed (see "Findings from the 2026-12-12 handoff update" below).
 - [x] Provision, drill and route complete with every deploy step exiting 0 and every check passing. Provision `PROVISION COMPLETE`; drill 70 PASS, 0 FAIL (2026-12-11); route `ROUTE STAGE COMPLETE` (2026-12-12 17:31 UTC, after the IP-change recovery below).
 - [x] Measured peaks, from the raw CSV files (see "Measured resources"). Idle/normal operation: 5 minutes, 44 samples.
@@ -88,15 +88,53 @@ The owner's residential address changed overnight (the server saw a new address 
 - 1.4 backups and off-server restore, removal of the private configuration, final legal verification and public activation: each needs its own approval; none started.
 - Pending package updates (gnupg suite, landscape-common, tmux; no reboot required) to recheck at the next maintenance check; log-retention check on or after 2026-12-26; fail2ban not installed; delete the Firefox qualification profile when private qualification ends; the owner's address will change again, and each change needs the firewall rules and `OWNER_IP` updated together.
 
-## P1-B: renewed qualification against Portfolio `78c0a84` (proposed, not approved)
-Covers PRs #7 and #8 (free-space safeguards, mode-700 folders, new smoke checks, Caddy-owned legal pages, footer links, `/privacy` 308) and the corrected IP-change rerun. Private mode, fictional data only, no public activation, no DNS or privilege change. Needs the approvals marked below.
-1. **Infra pin** (approval needed): move `/srv/infra` from `f8d4317` to a reviewed commit at or after `eb3e036`, with `portfolio-qualify.sh` extended by a legal-route stage and a corrected summary. Tests and CI first.
-2. **Provision**: fetch `78c0a84` into the root-owned clone, build its image (sequential, guarded).
-3. **Upgrade drill from `f869a9f`** (the realistic path), then rollback, redeploy and restore with the fingerprint comparison. A restore deliberately refused for lack of space is forced by raising `MIN_FREE_MB`, not by filling the disk.
-4. **Route checks through real Caddy**: `/impressum` and `/datenschutz` 200 with headers once; `/privacy` 308 with relative `Location: /datenschutz`, followed to 200; footer links resolve; `PRIVATE-TEST` present; app's sitemap lists neither page; visitor address in the app log.
-5. **IP-change rerun**, live: at the next real address change (or one deliberately staged by the owner), run the corrected `qualify-private.sh` and record the result.
-6. **Reboot, `check`, `measure`, phone check**, as in P1-A; then `route --off` unless the owner keeps it.
-7. Close with results in this file; hand the findings above to the Portfolio conversation.
+## P1-B: renewed qualification against Portfolio `78c0a84` (proposed 2026-12-12, awaiting approval)
+**Scope.** Requalify the Portfolio at `78c0a84` (PRs #7 and #8: free-space safeguards, mode-700 folders, new smoke checks, Caddy-owned legal pages, footer links, `/privacy` 308, duplicate legal content removed) on the real server, and run the corrected IP-change rerun (`eb3e036`) live. Private mode only, fictional data only, no public activation, no DNS change, no firewall change except as the owner does at a real address change, no privilege change. Off-server backups stay in 1.4. Target selection follows the handoff's rule: `deploy.sh` changed, so the full drill; legal route and footer changed, so the route checks.
+
+**Pins.** Portfolio `78c0a84` (new) and `f869a9f` (old, the last qualified release, whose image is already on the server). Infra: an updated commit **X**, which contains `eb3e036` and the changes below. Its SHA is fixed when I present the reviewed implementation; the server's `/srv/infra` moves from `f8d4317` to X only with the owner's explicit approval of that SHA, as one `git fetch` and `git checkout --detach X` as root. Until then nothing on the server changes.
+
+**Infra changes (repository, tested, CI-green before any live step)**
+1. `portfolio-qualify.sh` stage `reset`: the Portfolio's documented reset procedure, guarded. It runs only if Caddy is private and the live data is the fictional seed (`[PLACEHOLDER]` present), removes containers, the `portfolio_db` volume, local dumps and state pointers, keeps images, `.env` and `history.log`. Needed so the drill can start from `--init` again with `f869a9f` as the old release.
+2. `drill` additions: (a) after the redeploy, a restore **forced to be refused** by running `deploy.sh --restore` with `MIN_FREE_MB` set impossibly high: it must exit non-zero, name the free-space reason, change nothing (fingerprint unchanged, app still healthy), and every exposure check must still pass; (b) `/ready` must return 200 from inside the app after each step; (c) the summary and the checks use the corrected numeric comparison and report the raw maximum.
+3. `check` additions: `/ready` 200; fictional-marker consistency (below); `state/` and `backups/` mode 700 (already checked).
+4. New stage `visitor`: counts app-log lines carrying the owner's address (read from `caddy/.env`, never printed) and fails unless there are some and every line from `172.30.0.2` is Caddy's own `GET /health`. Prints counts only.
+5. New owner-side script `server/owner-route-check.sh <server-ip> <ca-file>` (non-privileged, run from the owner's PC by me): the legal route contract in one pass (below), tested against a local fake origin.
+6. `verify.sh` public-activation marker check: in public mode both real legal pages must contain neither `PRIVATE-TEST` nor `[PLACEHOLDER]` (fail-closed, with test cases). Private mode requires `PRIVATE-TEST` on the test pages, as now.
+7. Docs: this section, `docs/private-qualification.md`, ADR 0008, handoff relay note.
+
+**Live sequence** (each privileged step is one consolidated, pinned call; the owner types the sudo password and does the dashboard and phone steps)
+
+| # | Stage | Who | Pass criteria |
+| --- | --- | --- | --- |
+| 0 | Approve X; `git fetch` and `checkout --detach X` as root; `verify.sh --private` | Owner | clean checkout at X |
+| 1 | Corrected IP-change rerun, live: `qualify-private.sh --owner-ip <current address> --commit X` while Caddy runs with `FRONT=portfolio` | Owner | validation passes with Caddy running (no "Address already in use"); candidate `.env` installed; `FRONT` line kept; Caddy healthy; `verify.sh --private` 0 failures; certificate and fingerprint unchanged. Limit: with an unchanged address Compose keeps the container, so the **recreate-on-change path is confirmed only at the next real address change**, recorded as an open item |
+| 2 | `reset` | Owner | refused unless fictional and private; removes only portfolio data |
+| 3 | `provision --portfolio-commit <78c0a84 full SHA> --old-commit <f869a9f full SHA>` | Owner | checkout at `78c0a84`, image built under the guard, `.env` kept (passwords unchanged and unprinted) |
+| 4 | `drill`: init old, upgrade, rollback, redeploy, refused restore, restore with fingerprint equality, drop replaced DB | Owner | every `deploy.sh` step exits 0 (the refused restore exits non-zero as required); checks pass after every step, 0 failures |
+| 5 | `route`, then owner checks from the PC (`owner-route-check.sh`) | Owner, then me | contract below |
+| 6 | `visitor` | Owner | owner address present in the app log; only Caddy's `/health` probe from `172.30.0.2` |
+| 7 | `sudo reboot`; my independent checks; `check`; `measure --seconds 300`; phone check on mobile data | Owner and me | boot ID changed, containers return, `/ready` 200, only 22/80/443, 0 failures, peaks within limits, nothing answers on the phone |
+| 8 | Record results; `route --off` unless the owner keeps it; propose closure | Me | results here, with local and live verification kept apart |
+
+**Legal route contract checks (owner route, real Caddy, verification on)**
+- `/impressum` and `/datenschutz`: 200 HTML from Caddy (served before `reverse_proxy`), the six security headers once each, no `Set-Cookie`, no third-party URLs in the HTML, both contain `PRIVATE-TEST`, and no real-looking data (fictional values only).
+- `/privacy`: 308 with relative `Location: /datenschutz`, passed through unchanged; following it ends in 200.
+- Footer of `/` links `/impressum` and `/datenschutz`, and both resolve; the sitemap lists neither legal page nor `/privacy`.
+- `HEAD` works for the three paths; unknown path 404; `www` 301 to the apex; HTTP 301; by-IP dropped; no CA fails.
+- Headers appear exactly once; the CSP is the app's (no second policy from Caddy).
+
+**Fictional-content marker consistency (two markers, two domains, both checked)**
+- `PRIVATE-TEST`: Caddy's fictional legal pages only. Required in private mode; forbidden in public mode (already a start gate in `compose.yml`; added to `verify.sh`).
+- `[PLACEHOLDER]`: the app's seed content in the database. Required before and after every restore in the drill; forbidden in the real legal pages; the app's own release check (`python -m app.release`) remains the gate for the app content before launch.
+- The Portfolio handoff's statement that Caddy's pages carry `[PLACEHOLDER]` is relayed for correction.
+
+**Regression checks**: private access, exposure and permissions after every deploy step, after the route change and after the reboot; firewall rules and `OWNER_IP` unchanged by the milestone; certificate storage (`caddy_data`) untouched and the root fingerprint unchanged; SSH hardening and sudo-only Docker unchanged; reboot persistence; measured peaks compared with P1-A (app 109 MiB, host 749 MB peak, swap 0, 31 GB free).
+
+**Safeguards and recovery.** Builds and deploys run one at a time under the existing resource guard. `reset` touches only fictional data; recovery is to re-run `provision` and `drill` (the previous release's image stays). The rerun script validates before it installs `.env`. If any stage fails, stop and report; nothing is retried blindly.
+
+**Approvals this proposal asks for**: (1) the milestone and its scope; (2) later, the SHA X and the move of the server's Infra pin to X; (3) pushes, as always. Everything else follows the working model.
+
+**Logging and the privacy notice (ADR 0008, 2026-12-12).** The app's access logging stays, Caddy's access logging stays disabled, and the privacy notice must describe the logging and retention that actually exist before public activation. The notice template is not edited in P1-B.
 
 ## Temporary owner-only route (approved 2026-12-10, built 2026-12-11)
 - `SITE_MODE=private` with `FRONT=portfolio` in `caddy/.env`: requests from the owner's IPv4 reach `portfolio-app:8000`; **everyone else gets no response** (the earlier design showed them the placeholder; nothing is public now).
