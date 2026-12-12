@@ -159,6 +159,16 @@ These stay unticked in P1-B until the live run produces evidence, and some remai
 ### P1-B live results (in progress)
 - **Stage 1, pin move (2026-12-12):** `/srv/infra` at `9bfcede`; owner-reported `verify.sh --private` zero failures; commit confirmed independently over SSH.
 - **Stage 2, IP-change rerun with an unchanged address (2026-12-12 22:11 UTC):** `qualify-private.sh` ended `STEP 6/7 COMPLETE` (owner-reported). **Live-verified: validation alongside a running Caddy container** (the earlier "Address already in use" failure does not occur). Checked independently: the candidate `.env` was installed (mtime 22:11:10); the Caddy process is the same one as since the 18:13:23 reboot start; the portfolio route still answers (`/`, `/health`, `/ready`, `/impressum`, `/datenschutz` 200, unknown path 404), so `FRONT` was kept; the root certificate fingerprint is unchanged (owner compared it in full). **Not verified live: recreation of Caddy after an actual IP change.**
+- **Stage 3, reset, provision, drill and route (2026-12-12 22:14 to 22:18 UTC), reviewed from the result files:**
+  - Reset: whole database (8 tables) equal to the P1-A baseline, scope checks, qualification backup written (19,529 bytes, 56 entries readable by `pg_restore --list`; readability only), all seven post-checks passed, Caddy untouched.
+  - Provision: `78c0a84` built, `f869a9f` image reused (never rebuilt), `.env` kept.
+  - Drill: init `f869a9f`, upgrade, rollback, redeploy all exit 0; all checks after each step passed. Both releases are at schema `0002`, so **rollback onto a newer schema was not exercised**.
+  - Refused restore: aborted for disk space (100,000,024 MB required, 30,864 available), exit 1; image, containers (not restarted), pointers, database list and data unchanged. **Live-verified.**
+  - Real restore exit 0: before and after fingerprints identical (45 rows, 8 tables, marker present); the kept database dropped.
+  - Route: `ROUTE STAGE COMPLETE`. Running Portfolio `78c0a84`.
+  - Release content check: 28 problems (30 on `f869a9f`); expected with fictional content, a launch gate only.
+- **Measured (raw CSV):** drill: host memory peak 738 MB, swap 0, load 1.66, disk 5,679 MB used / 30,846 MB free; app 119 MiB (cap 256), db 69 MiB (CPU peak 68%), one-shot containers at most 53 MiB, Caddy 57 MiB. Provision: 632 MB, load 0.24 (3 samples; cached layers).
+- **Legal route contract, from the owner's PC (`owner-route-check.sh`, 2026-12-12): 51 PASS, 0 failures** (headers once, `/privacy` 308 relative and followed to 200, `PRIVATE-TEST` pages from Caddy, footer links, sitemap, HEAD, 404, redirects, no-CA and by-IP refused, 8000/5432/2019 closed).
 - Observation, not a defect: `qualify-private.sh` runs `git status` under umask 077, so `/srv/infra/.git/index` is readable by root only and `deploy` cannot run `git status` there (`rev-parse` works). Stricter than needed, no effect on root-run scripts.
 
 ## Temporary owner-only route (approved 2026-12-10, built 2026-12-11)
