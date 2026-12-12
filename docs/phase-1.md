@@ -88,7 +88,7 @@ The owner's residential address changed overnight (the server saw a new address 
 - 1.4 backups and off-server restore, removal of the private configuration, final legal verification and public activation: each needs its own approval; none started.
 - Pending package updates (gnupg suite, landscape-common, tmux; no reboot required) to recheck at the next maintenance check; log-retention check on or after 2026-12-26; fail2ban not installed; delete the Firefox qualification profile when private qualification ends; the owner's address will change again, and each change needs the firewall rules and `OWNER_IP` updated together.
 
-## P1-B: renewed qualification against Portfolio `78c0a84` (proposed 2026-12-12, awaiting approval)
+## P1-B: renewed qualification against Portfolio `78c0a84` (approved and closed 2026-12-12)
 **Scope.** Requalify the Portfolio at `78c0a84` (PRs #7 and #8: free-space safeguards, mode-700 folders, new smoke checks, Caddy-owned legal pages, footer links, `/privacy` 308, duplicate legal content removed) on the real server, and run the corrected IP-change rerun (`eb3e036`) live. Private mode only, fictional data only, no public activation, no DNS change, no firewall change except as the owner does at a real address change, no privilege change. Off-server backups stay in 1.4. Target selection follows the handoff's rule: `deploy.sh` changed, so the full drill; legal route and footer changed, so the route checks.
 
 **Pins.** Portfolio `78c0a84` (new) and `f869a9f` (old, the last qualified release, whose image is already on the server). Infra: an updated commit **X**, which contains `eb3e036` and the changes below. Its SHA is fixed when I present the reviewed implementation; the server's `/srv/infra` moves from `f8d4317` to X only with the owner's explicit approval of that SHA, as one `git fetch` and `git checkout --detach X` as root. Until then nothing on the server changes.
@@ -156,7 +156,7 @@ These stay unticked in P1-B until the live run produces evidence, and some remai
 
 **Logging and the privacy notice (ADR 0008, 2026-12-12).** The app's access logging stays, Caddy's access logging stays disabled, and the privacy notice must describe the logging and retention that actually exist before public activation. The notice template is not edited in P1-B.
 
-### P1-B live results (in progress)
+### P1-B live results (closed 2026-12-12)
 - **Stage 1, pin move (2026-12-12):** `/srv/infra` at `9bfcede`; owner-reported `verify.sh --private` zero failures; commit confirmed independently over SSH.
 - **Stage 2, IP-change rerun with an unchanged address (2026-12-12 22:11 UTC):** `qualify-private.sh` ended `STEP 6/7 COMPLETE` (owner-reported). **Live-verified: validation alongside a running Caddy container** (the earlier "Address already in use" failure does not occur). Checked independently: the candidate `.env` was installed (mtime 22:11:10); the Caddy process is the same one as since the 18:13:23 reboot start; the portfolio route still answers (`/`, `/health`, `/ready`, `/impressum`, `/datenschutz` 200, unknown path 404), so `FRONT` was kept; the root certificate fingerprint is unchanged (owner compared it in full). **Not verified live: recreation of Caddy after an actual IP change.**
 - **Stage 3, reset, provision, drill and route (2026-12-12 22:14 to 22:18 UTC), reviewed from the result files:**
@@ -169,7 +169,51 @@ These stay unticked in P1-B until the live run produces evidence, and some remai
   - Release content check: 28 problems (30 on `f869a9f`); expected with fictional content, a launch gate only.
 - **Measured (raw CSV):** drill: host memory peak 738 MB, swap 0, load 1.66, disk 5,679 MB used / 30,846 MB free; app 119 MiB (cap 256), db 69 MiB (CPU peak 68%), one-shot containers at most 53 MiB, Caddy 57 MiB. Provision: 632 MB, load 0.24 (3 samples; cached layers).
 - **Legal route contract, from the owner's PC (`owner-route-check.sh`, 2026-12-12): 51 PASS, 0 failures** (headers once, `/privacy` 308 relative and followed to 200, `PRIVATE-TEST` pages from Caddy, footer links, sitemap, HEAD, 404, redirects, no-CA and by-IP refused, 8000/5432/2019 closed).
+- **Stage 4, visitor check (22:34 UTC):** passed: 14 log lines with the owner's address, 1 line from Caddy's address (its `GET /health` probe), 0 others from it.
+- **Reboot (22:34 UTC):** new boot ID; checked independently: pins `9bfcede` / `78c0a84`, Caddy and the app back within a minute, Docker and SSH active, only 22/80/443 TCP and 443 UDP, Docker refused for `deploy`, `owner-route-check.sh` 0 failures, root certificate fingerprint unchanged, owner address unchanged.
+- **`check` (22:36 UTC), from its log:** 17 PASS, 0 FAIL, including `/ready`, the `PRIVATE-TEST` pages and the `[PLACEHOLDER]` seed.
+- **`measure` (22:36 to 22:41 UTC), 300 s idle, 44 samples, recomputed from the raw CSV:** host memory 573 to 603 MB, swap 0, load 0.01 to 0.48, disk 5,686 MB used / 30,839 MB free; app 111 MiB peak (CPU peak 53%, mean 8%), db 75 MiB (15%, mean 4%), Caddy 60 MiB (5%). Matches the script's summary.
+- **Phone on mobile data, Wi-Fi off (owner-reported):** nothing answers.
+- **`0.0.0.0` in the app log (2 occurrences, owner-reported):** the only address besides the owner's, Caddy's and loopback. The lines themselves were not read (`deploy` cannot read the journal, and that is not changed). Consistent with uvicorn's startup line (`--host 0.0.0.0`): the informational count was 1 before the reboot and 2 after that one restart. **Inferred, not read.** The `visitor` stage should exclude `0.0.0.0` in its next revision.
+
+**P1-B acceptance.** Full drill, refused restore, restore equality, legal route contract, visitor address, reboot persistence, private access and resource measurement: **passed on the real server**.
+
+**Limitations carried forward**
+1. Caddy recreation after an actual IP change with the corrected script: **not verified live**. The next real address change closes it (three firewall rules, then `qualify-private.sh`).
+2. Rollback onto a newer schema: not exercised (both releases are at `0002`).
+3. The qualification backup: readability only (`pg_restore --list`), never restored, same disk, **not an off-server backup**.
+4. Tests only (CI), never provoked live: the `reset` refusals, the refused-restore failure variants, the resource-guard stop during a deploy, `verify.sh` public-mode marker check, `owner-route-check.sh` failure detection; Portfolio's mode-700 folder creation is Portfolio CI only.
+5. No outside scan from a stranger's address beyond the phone test.
+6. Public release gates unchanged: real legal pages and legal verification, the privacy notice matching actual logging (ADR 0008), public DNS and certificates, external monitoring, app release check (28 problems with fictional content), admin panel.
+7. Maintenance: gnupg, `landscape-common`, `tmux` updates pending; 15-day log retention check on or after 2026-12-26; `fail2ban` not installed; delete the Firefox qualification profile when private qualification ends.
+8. Temporary route: `FRONT=portfolio` is still set; removal (`route --off`) is the remaining step of the P1-B plan unless the owner keeps it.
+
 - Observation, not a defect: `qualify-private.sh` runs `git status` under umask 077, so `/srv/infra/.git/index` is readable by root only and `deploy` cannot run `git status` there (`rev-parse` works). Stricter than needed, no effect on root-run scripts.
+
+## P1-C: off-server backups and disaster recovery (milestone 1.4; proposed 2026-12-12, not approved)
+**Goal.** A copy of everything needed to rebuild exists outside the server, encrypted, and a restore **from that copy** into a fresh environment has been done and recorded. Private, fictional data only; no public activation; sudo-only Docker, root-owned files, password sudo and SSH hardening unchanged.
+
+**Recommended design**
+| Topic | Recommendation |
+| --- | --- |
+| What | `portfolio_db` (`pg_dump -Fc`); `/srv/portfolio/.env` and `state/`; `/srv/infra/caddy/.env`; `caddy_data` (ADR 0002); later `/srv/legal/identity.env` and uploads. Not images or code (rebuilt from Git), not logs |
+| Encryption | `age` (Ubuntu package): the server holds **only the public key**, so it cannot read its own backups. The owner keeps the private key in a password manager plus one offline copy. **Losing it loses the backups** |
+| Job | A reviewed, root-owned script run nightly by a systemd timer; writes one encrypted archive with checksum into a spool folder, keeps 7; fails closed; `verify.sh` fails if the newest archive is older than 26 h |
+| Off-server copy, qualification | The owner's PC pulls over SSH as `deploy`, which can read only the encrypted spool. No new sudo right |
+| Off-server copy, launch | Storage that does not depend on the PC being on (for example a Hetzner Storage Box, paid). **Separate decision before public launch**; nothing is bought in this milestone |
+| Retention | Spool 7 days; off-server 7 daily and 4 weekly. The privacy notice must state backup retention once real personal data exists |
+| Targets | Recovery point 24 h (only true once copies are automatic), recovery time 4 h |
+
+**Acceptance**
+1. Nightly archive produced by the timer on the real server, checksum verified, no plaintext left behind, secrets never in logs.
+2. Archive pulled to the PC; decrypted **there** with the owner's key; database restored into a throwaway PostgreSQL 18 in local Docker; per-table rows and content hashes equal the server's fingerprint. This is the first evidence of real restorability.
+3. A backup made to fail (stopped database, full spool, missing key) is reported as failed, never as success (tests; one safe case live).
+4. `runbooks/DISASTER_RECOVERY.md` and `runbooks/RESTORE_TEST.md`: rebuild from an empty server using only Git, the archive and the private key, including firewall, DNS and secrets.
+5. Reboot: the timer survives.
+
+**Not in this milestone, and why:** a full rebuild on a second temporary server is the only proof of the whole runbook; it costs money and needs its own approval (recommended once, before launch). Until then the runbook is unproven end to end.
+
+**Decisions needed from the owner:** approve the milestone; `age` as a new server package; a new root systemd timer; custody of the private key; whether the recovery targets fit.
 
 ## Temporary owner-only route (approved 2026-12-10, built 2026-12-11)
 - `SITE_MODE=private` with `FRONT=portfolio` in `caddy/.env`: requests from the owner's IPv4 reach `portfolio-app:8000`; **everyone else gets no response** (the earlier design showed them the placeholder; nothing is public now).
