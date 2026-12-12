@@ -156,6 +156,11 @@ These stay unticked in P1-B until the live run produces evidence, and some remai
 
 **Logging and the privacy notice (ADR 0008, 2026-12-12).** The app's access logging stays, Caddy's access logging stays disabled, and the privacy notice must describe the logging and retention that actually exist before public activation. The notice template is not edited in P1-B.
 
+### P1-B live results (in progress)
+- **Stage 1, pin move (2026-12-12):** `/srv/infra` at `9bfcede`; owner-reported `verify.sh --private` zero failures; commit confirmed independently over SSH.
+- **Stage 2, IP-change rerun with an unchanged address (2026-12-12 22:11 UTC):** `qualify-private.sh` ended `STEP 6/7 COMPLETE` (owner-reported). **Live-verified: validation alongside a running Caddy container** (the earlier "Address already in use" failure does not occur). Checked independently: the candidate `.env` was installed (mtime 22:11:10); the Caddy process is the same one as since the 18:13:23 reboot start; the portfolio route still answers (`/`, `/health`, `/ready`, `/impressum`, `/datenschutz` 200, unknown path 404), so `FRONT` was kept; the root certificate fingerprint is unchanged (owner compared it in full). **Not verified live: recreation of Caddy after an actual IP change.**
+- Observation, not a defect: `qualify-private.sh` runs `git status` under umask 077, so `/srv/infra/.git/index` is readable by root only and `deploy` cannot run `git status` there (`rev-parse` works). Stricter than needed, no effect on root-run scripts.
+
 ## Temporary owner-only route (approved 2026-12-10, built 2026-12-11)
 - `SITE_MODE=private` with `FRONT=portfolio` in `caddy/.env`: requests from the owner's IPv4 reach `portfolio-app:8000`; **everyone else gets no response** (the earlier design showed them the placeholder; nothing is public now).
 - Fail-closed: details and limits in `docs/private-qualification.md`. The address lives only on the server.
