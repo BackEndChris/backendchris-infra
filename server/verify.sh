@@ -150,8 +150,13 @@ if [ "$MODE" = private ]; then
     v="$(grep "^LEGAL_PAGES=" <<<"$CADDY_ENV")"; [ -z "$v" ] || [ "$v" = LEGAL_PAGES=test ] || exit 1
     for p in impressum datenschutz; do grep -q PRIVATE-TEST "$1/$p.html" || exit 1; done' _ "$PAGE_DIR"
 else
+  # Two markers, two domains: PRIVATE-TEST is Caddy's fictional legal pages; [PLACEHOLDER] is the
+  # app's fictional seed content. Neither may appear in the real pages. grep must exit 1 (no match),
+  # so a missing file or a grep error is a FAIL.
   check "legal pages are not the fictional test pages" bash -c \
     "for p in impressum datenschutz; do grep -q PRIVATE-TEST '$PAGE_DIR/'\$p.html; [ \$? -eq 1 ] || exit 1; done"
+  check "legal pages hold no [PLACEHOLDER] text" bash -c \
+    "for p in impressum datenschutz; do grep -qF '[PLACEHOLDER]' '$PAGE_DIR/'\$p.html; [ \$? -eq 1 ] || exit 1; done"
 fi
 check "legal pages rendered with no placeholder" bash -c \
   "for p in impressum datenschutz; do f='$PAGE_DIR/'\$p.html; [ -s \"\$f\" ] || exit 1; grep -q '{{' \"\$f\"; [ \$? -eq 1 ] || exit 1; done"

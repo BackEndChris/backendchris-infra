@@ -36,10 +36,23 @@ case "$1" in
   stats) n=$(( $(cat "$WORK/statn" 2>/dev/null || echo 0) + 1 )); echo $n >"$WORK/statn"
          if [ $((n % 2)) = 0 ]; then echo "portfolio-app,1.5%,9.5MiB / 256MiB"; else echo "portfolio-app,1.5%,100MiB / 256MiB"; fi; echo "portfolio-portfolio-db-1,0.5%,0.2GiB / 512MiB"; exit 0 ;;
   port) printf "%s" "${T_PORTS-}"; exit 0 ;;
+  logs) printf "%s\n" "${T_LOGS-INFO: 198.51.100.23:5000 - \"GET / HTTP/1.1\" 200 OK
+INFO: 198.51.100.23:5001 - \"GET /about HTTP/1.1\" 200 OK
+INFO: 172.30.0.2:4000 - \"GET /health HTTP/1.1\" 200 OK}"; exit 0 ;;
+  volume)
+    case "$2" in
+      inspect) case "$3" in
+                 caddy_data) [ -z "${T_NO_CADDYDATA-}" ] || exit 1 ;;
+                 portfolio_db) { [ -z "${T_NOVOLUME-}" ] && [ ! -e "$WORK/vol_removed" ]; } || exit 1 ;;
+               esac; exit 0 ;;
+      rm) echo "volume rm $3" >>"$WORK/removed"; [ "$3" != portfolio_db ] || : >"$WORK/vol_removed"; exit 0 ;;
+    esac; exit 0 ;;
+  ps) [ -e "$WORK/downed" ] || echo cidx; exit 0 ;;
   image) case "$2" in inspect) [ -z "${T_NOIMAGE-}" ] || exit 1 ;; ls) echo "ghcr.io/backendchris/backendchris-portfolio:x 275MB" ;; esac; exit 0 ;;
   network) [ -z "${T_NONET-}" ] || exit 1
     case "$*" in *Internal*) echo "${T_INTERNAL-true}" ;; esac; exit 0 ;;
   compose)
+    case " $* " in *" down "*) : >"$WORK/downed"; exit "${T_DOWN_RC-0}" ;; esac
     case "$2" in
       version) exit 0 ;;
       up) echo up >>"$WORK/caddy_up"
@@ -49,9 +62,11 @@ case "$1" in
     esac ;;
   exec)
     case "$*" in
+      *urlopen*) echo "${T_READY-200}" ;;
+      *"from pg_database order by"*) printf "%b\n" "${T_DBNAMES-postgres\\nportfolio_db}" ;;
       *"DROP DATABASE"*) echo "dropped" ;;
       *information_schema.tables*) [ -n "${T_FP_EMPTY-}" ] || echo projects ;;
-      *string_agg*) if [ -e "$WORK/restored" ]; then echo "projects | ${T_ROWS-3} | ${T_FP_AFTER-hashA}"; else echo "projects | ${T_ROWS-3} | hashA"; fi ;;
+      *string_agg*) if [ -e "$WORK/damaged" ]; then echo "projects | ${T_ROWS-3} | hashDAMAGED"; elif [ -e "$WORK/restored" ]; then echo "projects | ${T_ROWS-3} | ${T_FP_AFTER-hashA}"; else echo "projects | ${T_ROWS-3} | hashA"; fi ;;
       *pg_dump*) [ -n "${T_NOMARKER-}" ] || echo "row [PLACEHOLDER] text" ;;
       *pg_database_size*) echo "${T_DBMB-12}" ;;
       *portfolio_db_replaced_%*) printf "%s" "${T_REPLACED-}" ;;
@@ -60,10 +75,13 @@ case "$1" in
   inspect)
     fmt="$3"; name="$4"
     case "$fmt" in
-      *Config.Env*) printf "SITE_MODE=%s\nOWNER_IP=%s\n" "${T_SITEMODE-private}" "${T_OWNER-198.51.100.23}"; [ ! -s "$WORK/front" ] || echo FRONT=portfolio ;;
+      *Config.Env*) printf "SITE_MODE=%s\nOWNER_IP=%s\n" "${T_SITEMODE-private}" "${T_OWNER-198.51.100.23}"; [ ! -s "$WORK/front" ] || echo FRONT=portfolio; [ -z "${T_LEGAL_REAL-}" ] || echo LEGAL_PAGES=real ;;
+      *StartedAt*) if [ "$name" = portfolio-app ]; then echo "t0$(cat "$WORK/restarted_app" 2>/dev/null)"; else echo "t0$(cat "$WORK/restarted_db" 2>/dev/null)"; fi ;;
+      "{{.Image}}") echo "sha256:img$(cat "$WORK/imgid" 2>/dev/null)" ;;
+      "{{.Id}}") echo "caddyid" ;;
       *"State.Status}} {{.State.Health"*) echo "${T_STATE-running healthy}" ;;
       *"State.Health.Status"*) echo "${T_CADDY_HEALTH-healthy}" ;;
-      *State.Status*) echo running ;;
+      *State.Status*) if [ "$name" = portfolio-portfolio-db-1 ]; then echo "${T_DB_STATE-running}"; else echo running; fi ;;
       *Networks*) if [ "$name" = portfolio-portfolio-db-1 ]; then echo "${T_DBNET-portfolio_backend }"; else echo "${T_APPNET-web portfolio_backend }"; fi ;;
       *Config.Image*) echo "ghcr.io/backendchris/backendchris-portfolio:$(cat "$WORK/image" 2>/dev/null)" ;;
     esac; exit 0 ;;
@@ -73,7 +91,10 @@ exit 0'
 fresh() {
   I="$WORK/infra"; P="$WORK/srv/portfolio"; R="$WORK/results"; REMOTE="$WORK/remote"
   CALLS="$WORK/calls"; export WORK CALLS I
-  rm -rf "$I" "$WORK/srv" "$R" "$REMOTE" "$CALLS" "$WORK/image" "$WORK/front" "$WORK/caddy_up" "$WORK/lowdisk" "$WORK/restored" "$WORK/statn"; mkdir -p "$I/caddy" "$I/server" "$WORK/srv" "$REMOTE"
+  rm -rf "$I" "$WORK/srv" "$R" "$REMOTE" "$CALLS" "$WORK/image" "$WORK/front" "$WORK/caddy_up" "$WORK/lowdisk" "$WORK/restored" "$WORK/statn" \
+    "$WORK/downed" "$WORK/vol_removed" "$WORK/removed" "$WORK/restarted_app" "$WORK/restarted_db" "$WORK/damaged" "$WORK/imgid" "$WORK/dbs_changed" "$WORK/legal-test"
+  mkdir -p "$I/caddy" "$I/server" "$WORK/srv" "$REMOTE" "$WORK/legal-test"
+  printf 'PRIVATE-TEST fictional\n' >"$WORK/legal-test/impressum.html"; printf 'PRIVATE-TEST fictional\n' >"$WORK/legal-test/datenschutz.html"
   : >"$CALLS"; chmod 755 "$WORK/srv"
   printf 'DOMAIN=qual.test\nSITE_MODE=private\nOWNER_IP=198.51.100.23\n' >"$I/caddy/.env"
   printf '#!/usr/bin/env bash\necho "verify $*" >>"$CALLS"\nexit "${T_VERIFY_RC-0}"\n' >"$I/server/verify.sh"
@@ -94,6 +115,7 @@ B
   cat >"$REMOTE/scripts/deploy.sh" <<'D'
 #!/usr/bin/env bash
 cd "$(dirname "$0")/.."
+echo "minfree ${MIN_FREE_MB-unset}" >>"$CALLS"
 echo "deploy $*" >>"$CALLS"
 [ -z "${T_LEAK-}" ] || echo "$T_LEAK"
 [ -z "${T_PLAIN_PW-}" ] || sed -n 's/^APP_DB_PASSWORD=//p' .env
@@ -101,7 +123,19 @@ mkdir -p state backups
 cur="$(cat "$WORK/image" 2>/dev/null)"
 case "$1" in
   --rollback) [ -n "${T_ROLLBACK_NOOP-}" ] || echo "$(cat state/previous)" >"$WORK/image" ;;
-  --restore) : >"$WORK/restored" ;;
+  --restore) if [ "${MIN_FREE_MB-0}" -gt 100000 ]; then
+               [ -z "${T_NOREFUSE-}" ] || { : >"$WORK/restored"; echo "ok $*" >>state/history.log; exit 0; }
+               [ -z "${T_REFUSE_WRONG-}" ] || { echo "the dump could not be restored" >&2; exit 1; }
+               [ -z "${T_REFUSE_DAMAGE-}" ] || : >"$WORK/damaged"
+               [ -z "${T_REFUSE_APP_RESTART-}" ] || echo 2 >"$WORK/restarted_app"
+               [ -z "${T_REFUSE_DB_RESTART-}" ] || echo 2 >"$WORK/restarted_db"
+               [ -z "${T_REFUSE_IMGID-}" ] || echo 2 >"$WORK/imgid"
+               [ -z "${T_REFUSE_PTR-}" ] || echo changed >state/previous
+               [ -z "${T_REFUSE_DBS-}" ] || : >"$WORK/dbs_changed"
+               [ -z "${T_REFUSE_GUARD-}" ] || exit 99
+               echo "not enough free disk for restoring a dump: 100000000 MB needed" >&2; exit 1
+             fi
+             : >"$WORK/restored" ;;
   *) [ "${T_FAIL_ON-}" != "$1" ] || { echo "$1 failed" >>state/history.log; exit "${T_DEPLOY_RC-1}"; }
      echo "$cur" >state/previous; echo "$1" >"$WORK/image"
      : >backups/b.dump ;;
@@ -114,18 +148,19 @@ D
   echo x >"$REMOTE/README"; git -C "$REMOTE" add -A && git -C "$REMOTE" -c user.name=t -c user.email=t@example.com commit -qm new
   NEW="$(git -C "$REMOTE" rev-parse HEAD)"
   unset T_UID T_NOSWAP T_DF_KB T_DF_MB T_SS T_PORTS T_NONET T_INTERNAL T_DBMB T_REPLACED T_WGET_RC T_SITEMODE T_OWNER \
-    T_STATE T_CADDY_HEALTH T_DBNET T_APPNET T_VERIFY_RC T_BUILD_FAIL T_NOIMAGE T_ROLLBACK_NOOP T_FAIL_ON T_DEPLOY_RC T_CADDY_UP_RC T_MEMAVAIL T_SWAPFREE T_BUILD_DRAIN T_FP_EMPTY T_ROWS T_FP_AFTER T_NOMARKER T_LEAK T_PLAIN_PW QUAL_MIN_DISK_MB
+    T_STATE T_CADDY_HEALTH T_DBNET T_APPNET T_VERIFY_RC T_BUILD_FAIL T_NOIMAGE T_ROLLBACK_NOOP T_FAIL_ON T_DEPLOY_RC T_CADDY_UP_RC T_MEMAVAIL T_SWAPFREE T_BUILD_DRAIN T_FP_EMPTY T_ROWS T_FP_AFTER T_NOMARKER T_LEAK T_PLAIN_PW QUAL_MIN_DISK_MB \
+    T_LOGS T_NO_CADDYDATA T_NOVOLUME T_DOWN_RC T_READY T_DBNAMES T_LEGAL_REAL T_DB_STATE T_NOREFUSE T_REFUSE_WRONG T_REFUSE_DAMAGE T_REFUSE_APP_RESTART T_REFUSE_DB_RESTART T_REFUSE_IMGID T_REFUSE_PTR T_REFUSE_DBS T_REFUSE_GUARD
 }
 run() { # run <stage> [args]
   local stage="$1"; shift
-  INFRA_DIR="$I" PORTFOLIO_DIR="$P" PORTFOLIO_URL="$REMOTE" TRUST_UID="$(id -u)" QUAL_SKIP_ROOT=1 QUAL_RESULTS="$R" QUAL_INTERVAL=1 QUAL_GUARD_INTERVAL=1 \
+  QUAL_LEGAL_TEST_DIR="$WORK/legal-test" QUAL_ALLOW_PDIR=1 INFRA_DIR="$I" PORTFOLIO_DIR="$P" PORTFOLIO_URL="$REMOTE" TRUST_UID="$(id -u)" QUAL_SKIP_ROOT=1 QUAL_RESULTS="$R" QUAL_INTERVAL=1 QUAL_GUARD_INTERVAL=1 \
     PATH="$STUBS:$PATH" bash "$SCRIPT" "$stage" --infra-commit "$INFRA" "$@"
 }
 prov() { run provision --portfolio-commit "$NEW" --old-commit "$OLD"; }
 drill() { run drill --portfolio-commit "$NEW" --old-commit "$OLD"; }
 exit_is() { local want="$1" rc=0; shift; "$@" >/dev/null 2>&1 || rc=$?; [ "$rc" = "$want" ]; }
 called() { grep -q "$1" "$CALLS"; }
-count() { grep -c "$1" "$CALLS"; }
+count() { grep -c -- "$1" "$CALLS"; }
 provisioned() { fresh; prov >/dev/null 2>&1; : >"$CALLS"; }
 
 # ---- refusals
@@ -182,11 +217,15 @@ t "  and nothing was deployed"                       bash -c "! grep -q '^deploy
 # ---- drill
 fresh; t "drill before provision is refused"         exit_is 1 drill
 provisioned; t "full drill succeeds"                 exit_is 0 drill
-t "sequence: init old, upgrade, rollback, redeploy, restore" test "$(grep '^deploy' "$CALLS" | awk '{print $2}' | tr '\n' ' ')" = "$OLD $NEW --rollback $NEW --restore "
+t "sequence: init old, upgrade, rollback, redeploy, refused restore, restore" test "$(grep '^deploy' "$CALLS" | awk '{print $2}' | tr '\n' ' ')" = "$OLD $NEW --rollback $NEW --restore --restore "
 t "old release is initialised first"                 bash -c "grep '^deploy' '$CALLS' | head -1 | grep -q -- '$OLD --init'"
 t "restore uses the dump"                            called "deploy --restore backups/b.dump"
+t "refused restore ran with the impossible limit"    bash -c "grep -B1 -- 'deploy --restore' '$CALLS' | grep minfree | head -1 | grep -qx 'minfree 100000000'"
+t "real restore ran with the default limit"          bash -c "grep -B1 -- 'deploy --restore' '$CALLS' | grep minfree | tail -1 | grep -qx 'minfree unset'"
+t "refusal happened before the real restore"         test "$(grep -c -- '--restore' "$CALLS")" = 2
+t "drill says the refusal left everything unchanged" grep -q "data identical to before the refusal" "$R"/drill-*.log
 t "drill reports completion"                         grep -q "DRILL COMPLETE" "$R"/drill-*.log
-t "checks ran after every step (5 times)"            test "$(count 'verify qual.test --private')" = 5
+t "checks ran after every step (6 times)"            test "$(count 'verify qual.test --private')" = 6
 provisioned; T_REPLACED=$'portfolio_db_replaced_20261211101010\n'; export T_REPLACED
 t "drill drops the database kept by the restore"     exit_is 0 drill
 t "  DROP DATABASE was issued"                       called "DROP DATABASE"
@@ -202,7 +241,7 @@ provisioned; T_ROLLBACK_NOOP=1; export T_ROLLBACK_NOOP
 t "rollback that does not return to old stops"       exit_is 1 drill
 provisioned; T_DF_MB=10; QUAL_MIN_DISK_MB=1; export T_DF_MB QUAL_MIN_DISK_MB
 t "too little disk for a restore stops before it"    exit_is 1 drill
-t "  and the restore never ran"                      bash -c "! grep -q -- '--restore' '$CALLS'"
+t "  and only the refused restore ran"               test "$(count '--restore')" = 1
 
 # ---- restore integrity
 provisioned; drill >/dev/null 2>&1
@@ -265,6 +304,92 @@ t "route --off removes FRONT"                        exit_is 0 run route --off
 t "  FRONT is gone from caddy/.env"                  bash -c "! grep -q FRONT '$I/caddy/.env'"
 provisioned; T_CADDY_UP_RC=1; export T_CADDY_UP_RC
 t "failing caddy restart stops"                      exit_is 1 run route
+
+# ---- the refused restore (insufficient disk space) must change nothing
+refuse_case() { # refuse_case <description> <VAR=1>
+  provisioned; export "$2"
+  t "$1 fails the drill"                             exit_is 1 drill
+  t "  and the real restore never ran"               test "$(count '--restore')" = 1
+  unset "${2%%=*}"
+}
+refuse_case "a restore that is not refused"          T_NOREFUSE=1
+refuse_case "a failure for another reason"           T_REFUSE_WRONG=1
+refuse_case "a refusal that damaged the data"        T_REFUSE_DAMAGE=1
+refuse_case "a refusal that restarted the app"       T_REFUSE_APP_RESTART=1
+refuse_case "a refusal that restarted the database"  T_REFUSE_DB_RESTART=1
+refuse_case "a refusal that changed the image"       T_REFUSE_IMGID=1
+refuse_case "a refusal that moved the pointers"      T_REFUSE_PTR=1
+refuse_case "a stop by the resource guard"           T_REFUSE_GUARD=1
+provisioned; T_REFUSE_DAMAGE=1; export T_REFUSE_DAMAGE; drill >/dev/null 2>&1; unset T_REFUSE_DAMAGE
+t "  the failure names the data change"              grep -q "data identical to before the refusal" "$R"/drill-*.log
+
+# ---- new checks in every check stage
+bad_case "an app that is not ready"                  T_READY=503
+bad_case "Caddy serving real legal pages"            T_LEGAL_REAL=1
+bad_case "a database without the fictional marker"   T_NOMARKER=1
+provisioned; rm "$WORK/legal-test/impressum.html"; t "a missing fictional legal page fails the checks" exit_is 1 run check
+provisioned; echo real >"$WORK/legal-test/datenschutz.html"; t "a legal page without the marker fails the checks" exit_is 1 run check
+
+# ---- reset: guarded, fictional and private only
+provisioned; drill >/dev/null 2>&1; : >"$CALLS"
+t "reset without confirmation is refused"            exit_is 1 run reset
+t "  and nothing was removed"                        bash -c "[ ! -e '$WORK/downed' ] && [ ! -e '$WORK/removed' ]"
+t "reset succeeds on the fictional seed"             exit_is 0 run reset --yes-fictional
+t "  the volume portfolio_db was removed by name"    grep -qx "volume rm portfolio_db" "$WORK/removed"
+t "  nothing else was removed"                       test "$(wc -l <"$WORK/removed")" = 1
+t "  compose down ran without -v"                    bash -c "grep -q 'compose.* down' '$CALLS' && ! grep -qE 'down.* -v|down.*--volumes' '$CALLS'"
+t "  Caddy was never started, stopped or recreated"  bash -c "! grep -qE 'compose up|docker (stop|rm|restart|kill)|volume rm caddy' '$CALLS'"
+t "  the certificate volume was not touched"         bash -c "! grep -q 'caddy_data' '$WORK/removed'"
+t "  local dumps are gone"                           bash -c "[ -z \"\$(ls '$P/backups' 2>/dev/null)\" ]"
+t "  release pointers are gone"                      bash -c "[ ! -e '$P/state/current' ] && [ ! -e '$P/state/previous' ]"
+t "  .env and the history were kept"                 bash -c "[ -f '$P/.env' ] && [ -f '$P/state/history.log' ]"
+t "  reset reports completion"                       grep -q "RESET COMPLETE" "$R"/reset-*.log
+t "  a second reset finds nothing to do"             exit_is 0 run reset --yes-fictional
+refuse_reset() { # refuse_reset <description> <VAR=value>
+  provisioned; drill >/dev/null 2>&1; export "$2"
+  t "reset is refused: $1"                           exit_is 1 run reset --yes-fictional
+  t "  and nothing was removed"                      bash -c "[ ! -e '$WORK/downed' ] && [ ! -e '$WORK/removed' ] && [ -e '$P/state/previous' ]"
+  unset "${2%%=*}"
+}
+refuse_reset "Caddy in public mode"                  T_SITEMODE=public
+refuse_reset "another owner address in Caddy"        T_OWNER=203.0.113.9
+refuse_reset "Caddy serving real legal pages"        T_LEGAL_REAL=1
+refuse_reset "data without the fictional marker"     T_NOMARKER=1
+refuse_reset "an empty database"                     T_ROWS=0
+refuse_reset "an unexpected extra database"          T_DBNAMES='postgres\nportfolio_db\nreal_customers'
+refuse_reset "a database that is not running"        T_DB_STATE=exited
+refuse_reset "a missing certificate volume"          T_NO_CADDYDATA=1
+provisioned; drill >/dev/null 2>&1; T_DBNAMES='postgres\nportfolio_db\nportfolio_db_replaced_20261211101010'; export T_DBNAMES
+t "databases kept by earlier restores are allowed"   exit_is 0 run reset --yes-fictional
+unset T_DBNAMES
+provisioned; drill >/dev/null 2>&1; T_DBNAMES='postgres\nportfolio_db\nportfolio_db_replaced_x; drop'; export T_DBNAMES
+t "a malformed kept-database name is refused"        exit_is 1 run reset --yes-fictional
+unset T_DBNAMES
+provisioned; drill >/dev/null 2>&1; chmod g+w "$P/compose.yml"
+t "reset is refused when permissions are loosened"   exit_is 1 run reset --yes-fictional
+fresh; t "reset before provision is refused"         exit_is 1 run reset --yes-fictional
+provisioned; T_NOVOLUME=1; export T_NOVOLUME
+t "reset without a volume does nothing and succeeds" exit_is 0 run reset --yes-fictional
+t "  and removes no volume"                          test ! -e "$WORK/removed"
+unset T_NOVOLUME
+
+# ---- visitor: counts only
+provisioned; t "visitor check passes on a healthy log" exit_is 0 run visitor
+t "  completion is reported"                         grep -q "VISITOR CHECK COMPLETE" "$R"/visitor-*.log
+t "  no address appears in the output"               bash -c "! grep -rqE '198\.51\.100|172\.30\.0' '$R'/visitor-*.log"
+t "  counts are reported"                            grep -q "owner's address: 2" "$R"/visitor-*.log
+provisioned; T_LOGS='INFO: 172.30.0.2:4000 - "GET /health HTTP/1.1" 200 OK'; export T_LOGS
+t "no request with the owner's address fails"        exit_is 1 run visitor
+provisioned; T_LOGS=$'INFO: 198.51.100.23:1 - "GET / HTTP/1.1" 200 OK\nINFO: 172.30.0.2:4000 - "GET /about HTTP/1.1" 200 OK'; export T_LOGS
+t "a visitor request logged as Caddy's address fails" exit_is 1 run visitor
+provisioned; T_LOGS='INFO: 198.51.100.230:1 - "GET / HTTP/1.1" 200 OK'; export T_LOGS
+t "a longer address is not mistaken for the owner's"  exit_is 1 run visitor
+provisioned; T_LOGS=$'INFO: 198.51.100.23:1 - "GET / HTTP/1.1" 200 OK\nINFO: 8.8.8.8:1 - "GET / HTTP/1.1" 200 OK'; export T_LOGS
+t "other addresses are reported but do not fail"     exit_is 0 run visitor
+t "  and are counted"                                grep -q "informational): 1" "$R"/visitor-*.log
+unset T_LOGS
+provisioned; T_STATE="running unhealthy"; export T_STATE; t "visitor refuses an unhealthy app" exit_is 1 run visitor
+unset T_STATE
 
 # ---- measure
 provisioned; t "measure samples and summarises"      exit_is 0 run measure --seconds 2

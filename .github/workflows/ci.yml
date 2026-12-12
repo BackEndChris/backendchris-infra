@@ -25,6 +25,8 @@ jobs:
         run: bash server/tests/test_qualify_private.sh
       - name: portfolio-qualify.sh tests (stubbed)
         run: bash server/tests/test_portfolio_qualify.sh
+      - name: owner-route-check.sh tests (local fake origin, throwaway CA)
+        run: bash server/tests/test_owner_route_check.sh
       - name: install-docker.sh failure handling (stubbed)
         run: bash server/tests/test_install_docker.sh
 

@@ -31,6 +31,7 @@ In private mode Caddy answers only `OWNER_IP`, drops everyone else without a res
 - Public mode always reads `/srv/legal/public`, whatever `LEGAL_PAGES` says. Rendering test pages while public changes nothing visitors see.
 - Public mode also refuses to start if a real page contains `PRIVATE-TEST` (checked at start), and `verify.sh` fails on it.
 - Not covered: someone copying a test page into `public/` by hand while Caddy runs. `verify.sh` catches it afterwards.
+- Two markers, two domains: `PRIVATE-TEST` marks Caddy's fictional legal pages; `[PLACEHOLDER]` marks the app's fictional seed content. In public mode `verify.sh` fails if either appears in the real legal pages. The app's own release check gates its content separately.
 
 ## Fail-closed behaviour
 | What goes wrong | Result |

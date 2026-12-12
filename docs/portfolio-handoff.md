@@ -27,3 +27,6 @@ From `backendchris-infra`, 2026-12-10 (decision 0006). It changes item 3 of "Inf
 - Still open for you: `scripts/deploy.sh` has no free-space check before a deploy dump or a restore. Infra checks before the restore only.
 - Only fictional or `[PLACEHOLDER]` content is used on the server.
 
+## Update 2026-12-12 (P1-A closed, P1-B proposed)
+- Corrections wanted in `docs/infra-handoff.md`: (1) Caddy's fictional legal pages carry `PRIVATE-TEST`, not `[PLACEHOLDER]`; `[PLACEHOLDER]` is the app's seed content, and neither may appear in the real pages. (2) Caddy keeps no access log (none is configured); the app's request log is the only one, 14 days (about 15) in journald (Infra decision 0008). (3) The status line, "read at `f8d4317`" and "`ec2f1f3` or later" are stale.
+- Infra intends to requalify `78c0a84` (P1-B: full drill from `f869a9f`, refused restore, legal route checks); nothing is needed from you unless it fails.

@@ -160,7 +160,7 @@ good_env; T_NETSTAT='';                       case_ "no admin listener found"   
 good_env; T_NETSTAT=FAIL;                     case_ "netstat fails"                            "caddy admin API listens on loopback only" 1
 
 good_env; chmod 644 "$LEGAL/identity.env";    case_ "legal details readable by others"      "legal folder and details are private" 1
-good_env; rm "$LEGAL/public/datenschutz.html"; case_ "privacy page missing"                    "legal pages rendered" 2
+good_env; rm "$LEGAL/public/datenschutz.html"; case_ "privacy page missing"                    "legal pages rendered" 3
 good_env; echo '{{NAME}}' >"$LEGAL/public/impressum.html"
                                               case_ "placeholder left in a page"               "legal pages rendered" 1
 good_env; T_LEGAL_CODE=404;                   case_ "legal pages not served"                   "https://example.test/impressum answers 200" 2
@@ -194,6 +194,9 @@ private_env; rm "$LEGAL/private-test/datenschutz.html"
 good_env; T_ENV='SITE_MODE=private';          case_ "public: caddy still private"              "caddy is in public mode" 1
 good_env; echo 'PRIVATE-TEST' >"$LEGAL/public/impressum.html"
                                               case_ "public: fictional page left behind"       "legal pages are not the fictional" 1
+good_env; echo '[PLACEHOLDER] text' >"$LEGAL/public/datenschutz.html"
+                                              case_ "public: app placeholder left in a page"   "legal pages hold no [PLACEHOLDER]" 1
+good_env; rm "$LEGAL/public/impressum.html"; case_ "public: page missing fails the marker check" "legal pages hold no [PLACEHOLDER]" 3
 good_env; rm "$LEGAL/identity.env";           case_ "public: identity.env missing"             "legal folder and details are private" 1
 
 if ! command -v dig >/dev/null 2>&1; then

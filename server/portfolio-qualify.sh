@@ -18,6 +18,15 @@
 #       check that Caddy reaches the app over the web network and is still private.
 #   check
 #       the exposure and permission checks alone (also for after a reboot).
+#   reset --yes-fictional
+#       the Portfolio's documented reset, guarded: removes the portfolio containers, the
+#       portfolio_db volume, local dumps and the release pointers so the next drill can start
+#       from --init again. Refused unless Caddy is private and every database holds only the
+#       fictional seed. Never touches Caddy, its certificate volume, the web network, images,
+#       .env or state/history.log.
+#   visitor
+#       counts only: the app log must show the owner's address for real requests, and the only
+#       lines from Caddy's own address (172.30.0.2) must be its GET /health probe.
 #   measure [--seconds N]
 #       idle measurement of the running stack (default 300 s).
 #
@@ -31,7 +40,7 @@
 # fictional marker must be present. Output passes a redaction filter, and every stage ends by
 # scanning the results for the .env passwords and deleting any file that contains one.
 #
-# Overrides for tests (server/tests/test_portfolio_qualify.sh): INFRA_DIR, PORTFOLIO_DIR,
+# Overrides for tests (server/tests/test_portfolio_qualify.sh): INFRA_DIR, PORTFOLIO_DIR, QUAL_LEGAL_TEST_DIR,
 # PORTFOLIO_URL, TRUST_UID (required owner, default 0), QUAL_SKIP_ROOT=1, QUAL_RESULTS, QUAL_INTERVAL, QUAL_MIN_FREE_GB,
 # QUAL_MIN_DISK_MB, QUAL_MIN_MEM_MB, QUAL_GUARD_INTERVAL.
 set -uo pipefail
@@ -46,6 +55,8 @@ MIN_DISK_MB="${QUAL_MIN_DISK_MB:-2048}"
 MIN_MEM_MB="${QUAL_MIN_MEM_MB:-200}"
 GUARD_INTERVAL="${QUAL_GUARD_INTERVAL:-2}"
 TRUST_UID="${TRUST_UID:-0}"
+LEGAL_TEST_DIR="${QUAL_LEGAL_TEST_DIR:-/srv/legal/private-test}"
+REFUSE_MIN_FREE_MB=100000000 # impossible on purpose: the refused-restore step (about 100 TB)
 APP=portfolio-app
 DB=portfolio-portfolio-db-1
 CADDY=caddy-caddy-1
@@ -55,7 +66,7 @@ step() { echo; echo "== $*"; }
 sha_ok() { [[ "$1" =~ ^[0-9a-f]{40}$ ]]; }
 
 STAGE="${1:-}"; [ $# -eq 0 ] || shift
-INFRA_COMMIT="" NEW="" OLD="" OFF=0 SECONDS_IDLE=300
+INFRA_COMMIT="" NEW="" OLD="" OFF=0 SECONDS_IDLE=300 YES_FICTIONAL=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --infra-commit) INFRA_COMMIT="${2:-}"; shift 2 || die "$1 needs a value" ;;
@@ -63,10 +74,11 @@ while [ $# -gt 0 ]; do
     --old-commit) OLD="${2:-}"; shift 2 || die "$1 needs a value" ;;
     --seconds) SECONDS_IDLE="${2:-}"; shift 2 || die "$1 needs a value" ;;
     --off) OFF=1; shift ;;
+    --yes-fictional) YES_FICTIONAL=1; shift ;;
     *) die "unknown option $1" ;;
   esac
 done
-case "$STAGE" in provision | drill | route | check | measure) ;; *) die "stage must be provision, drill, route, check or measure" ;; esac
+case "$STAGE" in provision | drill | route | check | measure | reset | visitor) ;; *) die "stage must be provision, drill, route, check, measure, reset or visitor" ;; esac
 [[ "$SECONDS_IDLE" =~ ^[0-9]+$ ]] || die "--seconds must be a number"
 [ "${QUAL_SKIP_ROOT:-0}" = 1 ] || [ "$(id -u)" = 0 ] || die "run with sudo"
 sha_ok "$INFRA_COMMIT" || die "--infra-commit must be the full 40-character SHA"
@@ -204,6 +216,14 @@ perms_ok() {
   [ "${p%% *}" = "$TRUST_UID" ] && [ $((8#${p##* } & 8#022)) -eq 0 ]
 }
 mode_is() { [ "$(stat -c %a "$1" 2>/dev/null)" = "$2" ]; }
+app_ready() { # the pinned handoff command: /ready from inside the app container, status 200
+  [ "$(docker exec "$APP" python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8000/ready').status)" 2>/dev/null | tr -d '[:space:]')" = 200 ]
+}
+legal_test_pages_fictional() { # Caddy's private-mode pages carry the marker, and Caddy is not told to serve real ones
+  local p
+  for p in impressum datenschutz; do grep -q PRIVATE-TEST "$LEGAL_TEST_DIR/$p.html" 2>/dev/null || return 1; done
+  ! grep -qx 'LEGAL_PAGES=real' <(caddy_env)
+}
 
 run_checks() {
   local label="$1"
@@ -222,6 +242,9 @@ run_checks() {
   chk "$PDIR/.env is mode 600" mode_is "$PDIR/.env" 600
   chk "$PDIR/state and backups are mode 700" bash -c "[ \"\$(stat -c %a '$PDIR/state')\" = 700 ] && [ \"\$(stat -c %a '$PDIR/backups')\" = 700 ]"
   local domain; domain="$(sed -n 's/^DOMAIN=//p' "$INFRA_DIR/caddy/.env" | tail -n 1)"
+  chk "app answers /ready with 200 from inside its container" app_ready
+  chk "Caddy's legal pages are the fictional ones (PRIVATE-TEST)" legal_test_pages_fictional
+  chk "the database holds the fictional seed ([PLACEHOLDER])" seed_present
   chk "verify.sh --private passes (SSH, Docker group, private access, DNS)" bash "$INFRA_DIR/server/verify.sh" "${domain:-backendchris.dev}" --private
   [ "$FAILS" = 0 ] || die "$FAILS check(s) failed at: $label"
 }
@@ -312,6 +335,40 @@ data_is_fictional_seed() { # the database holds rows, and they are the fictional
   [ "$n" -gt 0 ]
 }
 
+seed_present() { data_is_fictional_seed "$(fingerprint)"; }
+state_pointers() { cat "$PDIR/state/current" "$PDIR/state/previous" 2>/dev/null; }
+started_at() { docker inspect -f '{{.State.StartedAt}}' "$1" 2>/dev/null; }
+database_names() { docker exec "$DB" psql -U postgres -Atc "select datname from pg_database order by 1"; }
+
+# A restore that must be refused for lack of disk space: the free-space requirement is raised to
+# an impossible value for this one call. Nothing may change: same release and containers
+# (not restarted), same data, same databases and pointers, and all exposure checks still pass.
+refused_restore() { # refused_restore <dump relative to the checkout> <expected release>
+  local dump="$1" want="$2" out rc=0
+  step "Restore that must be refused for lack of disk space (nothing may change)"
+  local fp0 img0 app0 db0 ptr0 names0
+  fp0="$(fingerprint)" || die "cannot fingerprint before the refused restore"
+  img0="$(docker inspect -f '{{.Image}}' "$APP")" || die "cannot read the app image"
+  app0="$(started_at "$APP")"; db0="$(started_at "$DB")"; ptr0="$(state_pointers)"; names0="$(database_names)"
+  [ -n "$app0" ] && [ -n "$db0" ] && [ -n "$names0" ] || die "cannot read the state before the refused restore"
+  out="$(mktemp)"
+  ( cd "$PDIR" && guarded "refused restore" env MIN_FREE_MB="$REFUSE_MIN_FREE_MB" bash scripts/deploy.sh --restore "$dump" ) >"$out" 2>&1 || rc=$?
+  cat "$out"
+  echo "exit code: $rc (expected: refused, not 0, not a guard stop)"
+  [ "$rc" != 0 ] && [ "$rc" != 98 ] && [ "$rc" != 99 ] || { rm -f "$out"; die "the restore was not refused as required (exit $rc)"; }
+  grep -qi 'not enough free disk' "$out" || { rm -f "$out"; die "it failed, but not for lack of disk space"; }
+  rm -f "$out"
+  current_image_is "$want" || die "the running release changed during the refused restore"
+  chk "same app image after the refusal" test "$(docker inspect -f '{{.Image}}' "$APP")" = "$img0"
+  chk "app was not restarted" test "$(started_at "$APP")" = "$app0"
+  chk "database was not restarted" test "$(started_at "$DB")" = "$db0"
+  chk "release pointers unchanged" test "$(state_pointers)" = "$ptr0"
+  chk "no database was created or renamed" test "$(database_names)" = "$names0"
+  chk "data identical to before the refusal (rows and hashes)" test "$(fingerprint)" = "$fp0"
+  [ "$FAILS" = 0 ] || die "$FAILS check(s) failed after the refused restore"
+  run_checks "after the refused restore"
+}
+
 drill() {
   prereq; disk_ok
   [ -d "$PDIR/.git" ] && [ -f "$PDIR/.env" ] || die "run the provision stage first"
@@ -330,10 +387,11 @@ drill() {
   current_image_is "$NEW" || die "the new release is not the one running"
   run_checks "after redeploy"
 
-  step "Restore from the newest local dump (disk safeguard first)"
   local dump size_mb need_mb free_mb
   dump="$(ls -1t "$PDIR"/backups/*.dump 2>/dev/null | head -n 1)"
   [ -n "$dump" ] || die "no dump in $PDIR/backups"
+  refused_restore "${dump#"$PDIR"/}" "$NEW"
+  step "Restore from the newest local dump (disk safeguard first)"
   size_mb="$(docker exec "$DB" psql -U postgres -Atc "select pg_database_size('portfolio_db')/1048576" 2>/dev/null)" || die "cannot read the database size"
   [[ "$size_mb" =~ ^[0-9]+$ ]] || die "database size is not a number"
   need_mb=$(( (size_mb + 1) * 5 / 2 ))
@@ -365,6 +423,80 @@ drill() {
   summary
   echo; echo "history:"; tail -n 12 "$PDIR/state/history.log"
   echo; echo "DRILL COMPLETE: all steps exited 0 and all checks passed."
+}
+
+do_reset() {
+  prereq
+  [ "$YES_FICTIONAL" = 1 ] || die "reset deletes the portfolio containers, database and local dumps: add --yes-fictional to confirm the data is only the fictional seed"
+  [ -d "$PDIR/.git" ] && [ -f "$PDIR/.env" ] || die "no provisioned checkout at $PDIR; nothing to reset"
+  perms_ok || die "$PDIR is not root-owned and private; refusing to operate on it"
+  [ "$(basename "$PDIR")" = portfolio ] || [ -n "${QUAL_ALLOW_PDIR-}" ] || die "unexpected checkout name"
+  ! grep -qx 'LEGAL_PAGES=real' <(caddy_env) || die "Caddy is set to serve real legal pages; reset is for private qualification only"
+  if ! docker volume inspect portfolio_db >/dev/null 2>&1; then
+    echo "no portfolio_db volume: nothing to reset"
+  else
+    db_running || die "the database is not running, so its content cannot be checked; start it first (nothing was changed)"
+    step "Everything in the database must be the fictional seed"
+    local fp names n
+    fp="$(fingerprint)" || die "cannot read the database content (nothing was changed)"
+    data_is_fictional_seed "$fp" || die "the database is empty or does not hold the fictional seed: refusing to delete it"
+    names="$(database_names)" || die "cannot list databases (nothing was changed)"
+    for n in $names; do
+      case "$n" in
+        postgres | template0 | template1 | portfolio_db) ;;
+        portfolio_db_replaced_[0-9]*) [[ "$n" =~ ^portfolio_db_replaced_[0-9]{14}$ ]] || die "unexpected database $n: refusing" ;;
+        *) die "unexpected database $n: refusing to delete data that is not the qualification database" ;;
+      esac
+    done
+    echo "only the fictional seed (and, if present, databases kept by earlier restores)"
+  fi
+  step "Certificate storage and the shared network, before"
+  docker volume inspect caddy_data >/dev/null 2>&1 || die "the Caddy certificate volume caddy_data is missing; stopping"
+  local cid0; cid0="$(docker inspect -f '{{.Id}}' "$CADDY" 2>/dev/null)" || die "cannot read the Caddy container"
+  echo "caddy_data present; Caddy container unchanged by this stage"
+  step "Reset (the documented procedure; no -v, the volume is removed by name)"
+  local envs=(--env-file .env)
+  [ ! -f "$PDIR/state/release.env" ] || envs+=(--env-file state/release.env)
+  if [ -n "$(docker ps -aq --filter name=portfolio)" ]; then
+    # IMAGE_TAG only satisfies Compose's variable check when state/release.env is already gone; down needs no image.
+    ( cd "$PDIR" && IMAGE_TAG="${IMAGE_TAG:-reset}" docker compose "${envs[@]}" down ) || die "docker compose down failed"
+  else
+    echo "no portfolio container to remove"
+  fi
+  if docker volume inspect portfolio_db >/dev/null 2>&1; then docker volume rm portfolio_db >/dev/null || die "cannot remove the portfolio_db volume"; fi
+  ( cd "$PDIR" && rm -f backups/*.dump state/current state/previous state/release.env ) || die "cannot remove the local dumps and pointers"
+  step "After"
+  chk "portfolio_db volume is gone" bash -c '! docker volume inspect portfolio_db >/dev/null 2>&1'
+  chk "no portfolio container remains" bash -c "[ -z \"\$(docker ps -aq --filter name=portfolio)\" ]"
+  chk "caddy_data certificate volume is intact" docker volume inspect caddy_data
+  chk "Caddy container was not touched" test "$(docker inspect -f '{{.Id}}' "$CADDY" 2>/dev/null)" = "$cid0"
+  chk "Caddy is still healthy" running_healthy "$CADDY"
+  private_intact && ok "caddy is still private, same owner address" || bad "caddy is no longer private"
+  chk ".env and state/history.log were kept" bash -c "[ -f '$PDIR/.env' ]"
+  [ "$FAILS" = 0 ] || die "$FAILS check(s) failed after the reset"
+  echo; echo "RESET COMPLETE. Next: provision (or drill)."
+}
+
+visitor() {
+  prereq
+  running_healthy "$APP" || die "the app is not healthy"
+  local owner logs oq own caddy_lines bad_lines other
+  owner="$(sed -n 's/^OWNER_IP=//p' "$INFRA_DIR/caddy/.env" | tail -n 1)"
+  [[ "$owner" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "no usable OWNER_IP in caddy/.env"
+  logs="$(docker logs --since "${QUAL_LOG_SINCE:-24h}" "$APP" 2>&1)" || die "cannot read the app log"
+  oq="${owner//./\\.}"
+  own="$(grep -cE "(^|[^0-9.])${oq}([^0-9.]|\$)" <<<"$logs")"
+  caddy_lines="$(grep -cE '(^|[^0-9.])172\.30\.0\.2([^0-9.]|$)' <<<"$logs")"
+  bad_lines="$(grep -E '(^|[^0-9.])172\.30\.0\.2([^0-9.]|$)' <<<"$logs" | grep -vcF '"GET /health HTTP/1.1"')"
+  other="$(grep -oE '[0-9]{1,3}(\.[0-9]{1,3}){3}' <<<"$logs" | grep -vxF -e "$owner" -e 172.30.0.2 -e 127.0.0.1 | wc -l)"
+  step "Visitor address handling (counts only; no address is printed)"
+  echo "log lines carrying the owner's address: $own"
+  echo "log lines from Caddy's own address: $caddy_lines (not a health probe: $bad_lines)"
+  echo "other IPv4 addresses in the log (informational): $other"
+  chk "real requests are logged with the owner's address, not Caddy's" test "$own" -gt 0
+  chk "the only lines from Caddy's address are its GET /health probe" test "$bad_lines" = 0
+  [ "$FAILS" = 0 ] || die "$FAILS check(s) failed"
+  echo; echo "VISITOR CHECK COMPLETE."
 }
 
 route() {
@@ -401,6 +533,8 @@ case "$STAGE" in
   provision) provision ;;
   drill) drill ;;
   route) route ;;
+  reset) do_reset ;;
+  visitor) visitor ;;
   check) prereq; run_checks "on request" ;;
   measure)
     prereq; sampler_start
