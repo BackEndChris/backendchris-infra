@@ -21,9 +21,11 @@
 #   reset --yes-fictional
 #       the Portfolio's documented reset, guarded: removes the portfolio containers, the
 #       portfolio_db volume, local dumps and the release pointers so the next drill can start
-#       from --init again. Refused unless Caddy is private and every database holds only the
-#       fictional seed. Never touches Caddy, its certificate volume, the web network, images,
-#       .env or state/history.log.
+#       from --init again. Refused unless Caddy is private and the whole database equals the
+#       fingerprint a passed drill proved to be the fictional seed (one database only). A
+#       pg_restore-verified backup is written outside the checkout first. Only the portfolio
+#       containers, the portfolio_db volume, local dumps and release pointers are in scope: never
+#       Caddy, its certificate volume, the web network, images, .env or state/history.log.
 #   visitor
 #       counts only: the app log must show the owner's address for real requests, and the only
 #       lines from Caddy's own address (172.30.0.2) must be its GET /health probe.
@@ -444,22 +446,58 @@ do_reset() {
     for n in $names; do
       case "$n" in
         postgres | template0 | template1 | portfolio_db) ;;
-        portfolio_db_replaced_[0-9]*) [[ "$n" =~ ^portfolio_db_replaced_[0-9]{14}$ ]] || die "unexpected database $n: refusing" ;;
-        *) die "unexpected database $n: refusing to delete data that is not the qualification database" ;;
+        *) die "unexpected database $n (a restore leftover or something else): its content is unverified, refusing" ;;
       esac
     done
-    echo "only the fictional seed (and, if present, databases kept by earlier restores)"
+    # The marker alone proves little. The whole database must equal the fingerprint that an earlier
+    # drill produced and proved identical to the freshly seeded data (rows and content hash of every
+    # table). That file must be owned by the trusted user and not writable by anyone else, so the
+    # unprivileged admin account can delete it (which only makes this refuse) but cannot forge it.
+    local base st others
+    base="$RESULTS/fingerprint-after.txt"
+    [ -s "$base" ] || die "no baseline fingerprint ($base) from a passed drill: cannot prove the data is the fictional seed; refusing"
+    st="$(stat -c '%u %a' "$base")" || die "cannot read the baseline's owner and mode"
+    { [ "${st%% *}" = "$TRUST_UID" ] && [ $((8#${st##* } & 8#022)) -eq 0 ]; } || die "the baseline fingerprint is not owned by the trusted user or is writable by others; refusing"
+    [ "$fp" = "$(cat "$base")" ] || die "the database content differs from the proven fictional seed (tables, rows or content); refusing to delete it"
+    others="$(db_psql "select count(*) from information_schema.tables where table_schema not in ('public','pg_catalog','information_schema')")" || die "cannot check other schemas"
+    [ "$others" = 0 ] || die "tables outside the public schema exist; refusing"
+    echo "the whole database equals the proven fictional seed ($(wc -l <<<"$fp") tables, all rows and content hashes), one database only"
   fi
+  step "Only the portfolio's own resources are in scope"
+  local c
+  for c in $(docker ps -a --filter label=com.docker.compose.project=portfolio --format '{{.Names}}') $(docker ps -a --filter name=portfolio --format '{{.Names}}'); do
+    case "$c" in "$APP" | "$DB") ;; *) die "container $c is not part of the qualification stack; refusing" ;; esac
+  done
+  echo "containers in scope: $APP, $DB; volume in scope: portfolio_db; everything else is out of scope"
   step "Certificate storage and the shared network, before"
   docker volume inspect caddy_data >/dev/null 2>&1 || die "the Caddy certificate volume caddy_data is missing; stopping"
   local cid0; cid0="$(docker inspect -f '{{.Id}}' "$CADDY" 2>/dev/null)" || die "cannot read the Caddy container"
   echo "caddy_data present; Caddy container unchanged by this stage"
+  if docker volume inspect portfolio_db >/dev/null 2>&1; then
+    step "Qualification backup, outside the reset's scope (recoverable)"
+    local bdir out n
+    bdir="${QUAL_BACKUP_DIR:-/var/backups/portfolio-qualification}"
+    case "$(realpath -m "$bdir")/" in
+      "$(realpath -m "$PDIR")"/* | /var/lib/docker/*) die "the backup folder would be inside what reset deletes or Docker's storage; refusing" ;;
+    esac
+    ( umask 077; mkdir -p "$bdir" ) || die "cannot create $bdir"
+    chmod 700 "$bdir" || die "cannot restrict $bdir"
+    [ "$(stat -c %u "$bdir")" = "$TRUST_UID" ] || die "$bdir is not owned by the trusted user"
+    out="$bdir/portfolio-fictional-$STAMP.dump"
+    ( umask 077; docker exec "$DB" pg_dump -U postgres -Fc portfolio_db >"$out" ) || { rm -f "$out"; die "the backup failed; nothing was removed"; }
+    [ -s "$out" ] || { rm -f "$out"; die "the backup is empty; nothing was removed"; }
+    n="$(docker exec -i "$DB" pg_restore --list <"$out" 2>/dev/null | grep -c .)"
+    [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt 0 ] || { rm -f "$out"; die "the backup cannot be read back; nothing was removed"; }
+    [ "$(stat -c %a "$out")" = 600 ] || die "the backup is not mode 600"
+    echo "backup: $out ($(wc -c <"$out") bytes, $n entries readable by pg_restore, sha256 $(sha256sum "$out" | cut -c1-16)...)"
+    echo "restore later with: sudo -H bash -c 'cd $PDIR && scripts/deploy.sh --restore $out'"
+  fi
   step "Reset (the documented procedure; no -v, the volume is removed by name)"
   local envs=(--env-file .env)
   [ ! -f "$PDIR/state/release.env" ] || envs+=(--env-file state/release.env)
   if [ -n "$(docker ps -aq --filter name=portfolio)" ]; then
     # IMAGE_TAG only satisfies Compose's variable check when state/release.env is already gone; down needs no image.
-    ( cd "$PDIR" && IMAGE_TAG="${IMAGE_TAG:-reset}" docker compose "${envs[@]}" down ) || die "docker compose down failed"
+    ( cd "$PDIR" && IMAGE_TAG="${IMAGE_TAG:-reset}" docker compose -p portfolio "${envs[@]}" down ) || die "docker compose down failed"
   else
     echo "no portfolio container to remove"
   fi

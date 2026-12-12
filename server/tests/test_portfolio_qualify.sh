@@ -47,7 +47,8 @@ INFO: 172.30.0.2:4000 - \"GET /health HTTP/1.1\" 200 OK}"; exit 0 ;;
                esac; exit 0 ;;
       rm) echo "volume rm $3" >>"$WORK/removed"; [ "$3" != portfolio_db ] || : >"$WORK/vol_removed"; exit 0 ;;
     esac; exit 0 ;;
-  ps) [ -e "$WORK/downed" ] || echo cidx; exit 0 ;;
+  ps) [ -e "$WORK/downed" ] && exit 0
+      case "$*" in *--format*) printf "portfolio-app\nportfolio-portfolio-db-1\n"; [ -z "${T_EXTRA_CTR-}" ] || echo "$T_EXTRA_CTR" ;; *) echo cidx ;; esac; exit 0 ;;
   image) case "$2" in inspect) [ -z "${T_NOIMAGE-}" ] || exit 1 ;; ls) echo "ghcr.io/backendchris/backendchris-portfolio:x 275MB" ;; esac; exit 0 ;;
   network) [ -z "${T_NONET-}" ] || exit 1
     case "$*" in *Internal*) echo "${T_INTERNAL-true}" ;; esac; exit 0 ;;
@@ -63,6 +64,9 @@ INFO: 172.30.0.2:4000 - \"GET /health HTTP/1.1\" 200 OK}"; exit 0 ;;
   exec)
     case "$*" in
       *urlopen*) echo "${T_READY-200}" ;;
+      *pg_dump*-Fc*) [ -z "${T_BACKUP_FAIL-}" ] || exit 1; [ -n "${T_BACKUP_EMPTY-}" ] || echo PGDMP-fictional-binary ;;
+      *pg_restore*) [ -n "${T_NOTOC-}" ] || printf "; Archive created\n; TOC entry 1\n" ;;
+      *"table_schema not in"*) echo "${T_OTHER_SCHEMA-0}" ;;
       *"from pg_database order by"*) printf "%b\n" "${T_DBNAMES-postgres\\nportfolio_db}" ;;
       *"DROP DATABASE"*) echo "dropped" ;;
       *information_schema.tables*) [ -n "${T_FP_EMPTY-}" ] || echo projects ;;
@@ -92,7 +96,7 @@ fresh() {
   I="$WORK/infra"; P="$WORK/srv/portfolio"; R="$WORK/results"; REMOTE="$WORK/remote"
   CALLS="$WORK/calls"; export WORK CALLS I
   rm -rf "$I" "$WORK/srv" "$R" "$REMOTE" "$CALLS" "$WORK/image" "$WORK/front" "$WORK/caddy_up" "$WORK/lowdisk" "$WORK/restored" "$WORK/statn" \
-    "$WORK/downed" "$WORK/vol_removed" "$WORK/removed" "$WORK/restarted_app" "$WORK/restarted_db" "$WORK/damaged" "$WORK/imgid" "$WORK/dbs_changed" "$WORK/legal-test"
+    "$WORK/downed" "$WORK/vol_removed" "$WORK/removed" "$WORK/restarted_app" "$WORK/restarted_db" "$WORK/damaged" "$WORK/imgid" "$WORK/dbs_changed" "$WORK/legal-test" "$WORK/backups-out"
   mkdir -p "$I/caddy" "$I/server" "$WORK/srv" "$REMOTE" "$WORK/legal-test"
   printf 'PRIVATE-TEST fictional\n' >"$WORK/legal-test/impressum.html"; printf 'PRIVATE-TEST fictional\n' >"$WORK/legal-test/datenschutz.html"
   : >"$CALLS"; chmod 755 "$WORK/srv"
@@ -149,11 +153,11 @@ D
   NEW="$(git -C "$REMOTE" rev-parse HEAD)"
   unset T_UID T_NOSWAP T_DF_KB T_DF_MB T_SS T_PORTS T_NONET T_INTERNAL T_DBMB T_REPLACED T_WGET_RC T_SITEMODE T_OWNER \
     T_STATE T_CADDY_HEALTH T_DBNET T_APPNET T_VERIFY_RC T_BUILD_FAIL T_NOIMAGE T_ROLLBACK_NOOP T_FAIL_ON T_DEPLOY_RC T_CADDY_UP_RC T_MEMAVAIL T_SWAPFREE T_BUILD_DRAIN T_FP_EMPTY T_ROWS T_FP_AFTER T_NOMARKER T_LEAK T_PLAIN_PW QUAL_MIN_DISK_MB \
-    T_LOGS T_NO_CADDYDATA T_NOVOLUME T_DOWN_RC T_READY T_DBNAMES T_LEGAL_REAL T_DB_STATE T_NOREFUSE T_REFUSE_WRONG T_REFUSE_DAMAGE T_REFUSE_APP_RESTART T_REFUSE_DB_RESTART T_REFUSE_IMGID T_REFUSE_PTR T_REFUSE_DBS T_REFUSE_GUARD
+    T_LOGS T_NO_CADDYDATA T_NOVOLUME T_DOWN_RC T_READY T_DBNAMES T_LEGAL_REAL T_DB_STATE T_NOREFUSE T_REFUSE_WRONG T_REFUSE_DAMAGE T_REFUSE_APP_RESTART T_REFUSE_DB_RESTART T_REFUSE_IMGID T_REFUSE_PTR T_REFUSE_DBS T_REFUSE_GUARD T_EXTRA_CTR T_BACKUP_FAIL T_BACKUP_EMPTY T_NOTOC T_OTHER_SCHEMA T_BACKUP_DIR
 }
 run() { # run <stage> [args]
   local stage="$1"; shift
-  QUAL_LEGAL_TEST_DIR="$WORK/legal-test" QUAL_ALLOW_PDIR=1 INFRA_DIR="$I" PORTFOLIO_DIR="$P" PORTFOLIO_URL="$REMOTE" TRUST_UID="$(id -u)" QUAL_SKIP_ROOT=1 QUAL_RESULTS="$R" QUAL_INTERVAL=1 QUAL_GUARD_INTERVAL=1 \
+  QUAL_BACKUP_DIR="${T_BACKUP_DIR-$WORK/backups-out}" QUAL_LEGAL_TEST_DIR="$WORK/legal-test" QUAL_ALLOW_PDIR=1 INFRA_DIR="$I" PORTFOLIO_DIR="$P" PORTFOLIO_URL="$REMOTE" TRUST_UID="$(id -u)" QUAL_SKIP_ROOT=1 QUAL_RESULTS="$R" QUAL_INTERVAL=1 QUAL_GUARD_INTERVAL=1 \
     PATH="$STUBS:$PATH" bash "$SCRIPT" "$stage" --infra-commit "$INFRA" "$@"
 }
 prov() { run provision --portfolio-commit "$NEW" --old-commit "$OLD"; }
@@ -344,6 +348,14 @@ t "  local dumps are gone"                           bash -c "[ -z \"\$(ls '$P/b
 t "  release pointers are gone"                      bash -c "[ ! -e '$P/state/current' ] && [ ! -e '$P/state/previous' ]"
 t "  .env and the history were kept"                 bash -c "[ -f '$P/.env' ] && [ -f '$P/state/history.log' ]"
 t "  reset reports completion"                       grep -q "RESET COMPLETE" "$R"/reset-*.log
+t "  a qualification backup exists outside the checkout" bash -c "ls '$WORK/backups-out'/portfolio-fictional-*.dump >/dev/null"
+t "  the backup is private (dir 700, file 600)"        bash -c "[ \"\$(stat -c %a '$WORK/backups-out')\" = 700 ] && [ \"\$(stat -c %a '$WORK/backups-out'/*.dump | sort -u)\" = 600 ]"
+t "  the backup is outside everything that was deleted" bash -c "case '$WORK/backups-out/' in '$P'/*) exit 1 ;; esac; [ -s '$WORK/backups-out'/portfolio-fictional-*.dump ]"
+t "  the backup survived the reset"                    bash -c "[ -n \"\$(ls '$WORK/backups-out')\" ]"
+t "  the log gives the restore command"                grep -q "deploy.sh --restore $WORK/backups-out" "$R"/reset-*.log
+t "  the backup was made before anything was removed"  bash -c "grep -n 'pg_dump\|pg_restore' '$CALLS' | head -1 | cut -d: -f1 | { read a; grep -n 'down\|volume rm' '$CALLS' | head -1 | cut -d: -f1 | { read b; [ \"\$a\" -lt \"\$b\" ]; }; }"
+t "  compose was scoped to the portfolio project"     grep -q "compose -p portfolio.* down" "$CALLS"
+t "  nothing was pruned and no unrelated resource was removed" bash -c "! grep -qE 'prune|image rm|network rm|docker rm|volume rm (caddy|web)' '$CALLS'; [ \"\$(cat '$WORK/removed')\" = 'volume rm portfolio_db' ]"
 t "  a second reset finds nothing to do"             exit_is 0 run reset --yes-fictional
 refuse_reset() { # refuse_reset <description> <VAR=value>
   provisioned; drill >/dev/null 2>&1; export "$2"
@@ -359,12 +371,24 @@ refuse_reset "an empty database"                     T_ROWS=0
 refuse_reset "an unexpected extra database"          T_DBNAMES='postgres\nportfolio_db\nreal_customers'
 refuse_reset "a database that is not running"        T_DB_STATE=exited
 refuse_reset "a missing certificate volume"          T_NO_CADDYDATA=1
-provisioned; drill >/dev/null 2>&1; T_DBNAMES='postgres\nportfolio_db\nportfolio_db_replaced_20261211101010'; export T_DBNAMES
-t "databases kept by earlier restores are allowed"   exit_is 0 run reset --yes-fictional
-unset T_DBNAMES
-provisioned; drill >/dev/null 2>&1; T_DBNAMES='postgres\nportfolio_db\nportfolio_db_replaced_x; drop'; export T_DBNAMES
-t "a malformed kept-database name is refused"        exit_is 1 run reset --yes-fictional
-unset T_DBNAMES
+refuse_reset "a database kept by an earlier restore (content unverified)" T_DBNAMES='postgres\nportfolio_db\nportfolio_db_replaced_20261211101010'
+refuse_reset "a malformed extra database name"       T_DBNAMES='postgres\nportfolio_db\nportfolio_db_replaced_x; drop'
+refuse_reset "tables outside the public schema"      T_OTHER_SCHEMA=2
+refuse_reset "a container that is not part of the stack" T_EXTRA_CTR=someone-elses-container
+refuse_reset "a database content that differs from the proven seed" T_ROWS=4
+refuse_reset "a backup that cannot be written"       T_BACKUP_FAIL=1
+refuse_reset "an empty backup"                       T_BACKUP_EMPTY=1
+refuse_reset "a backup that pg_restore cannot read"  T_NOTOC=1
+refuse_reset "a backup folder inside the checkout"   T_BACKUP_DIR="$WORK/srv/portfolio/backups"
+provisioned; drill >/dev/null 2>&1; rm "$R/fingerprint-after.txt"
+t "reset is refused without a baseline fingerprint"  exit_is 1 run reset --yes-fictional
+t "  and nothing was removed"                        bash -c "[ ! -e '$WORK/downed' ] && [ ! -e '$WORK/removed' ]"
+provisioned; drill >/dev/null 2>&1; echo "projects|3|hashOTHER" >"$R/fingerprint-after.txt"
+t "reset is refused when the baseline differs"       exit_is 1 run reset --yes-fictional
+provisioned; drill >/dev/null 2>&1; chmod 664 "$R/fingerprint-after.txt"
+t "reset is refused when the baseline is group-writable" exit_is 1 run reset --yes-fictional
+if [ "$(id -u)" = 0 ]; then provisioned; drill >/dev/null 2>&1; chown 1000 "$R/fingerprint-after.txt"
+  t "reset is refused when the baseline belongs to another user" exit_is 1 run reset --yes-fictional; fi
 provisioned; drill >/dev/null 2>&1; chmod g+w "$P/compose.yml"
 t "reset is refused when permissions are loosened"   exit_is 1 run reset --yes-fictional
 fresh; t "reset before provision is refused"         exit_is 1 run reset --yes-fictional
