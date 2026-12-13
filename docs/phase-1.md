@@ -303,12 +303,14 @@ Recommendation for launch: B2 with object lock, the PC pull kept as a second cop
 
 ### Live execution (after review, push and green CI; `<SHA>` is the approved commit)
 1. **PC:** `winget install --id FiloSottile.age -e`, then a new terminal.
-2. **PC, keys:** `age-keygen -o working.key` (store the file's contents in the password manager, delete the file); `age-keygen -o recovery.key` (USB or print, then delete the local file); `ssh-keygen -t ed25519 -f $env:USERPROFILE\.ssh\bc_backup_pull -N '""' -C bc-backup-pull`. Keep the two `age1...` public keys and the `.pub` line.
+2. **PC, keys** (both with `-pq=false`: `age` 1.4 on Windows makes post-quantum `age1pq1` keys by default, which the server's Ubuntu `age` 1.1.1 rejects and the scripts refuse; found 2026-12-13): `age-keygen -o working.key` (store the file's contents in the password manager, delete the file); `age-keygen -o recovery.key` (each with `-pq=false`) (USB or print, then delete the local file); `ssh-keygen -t ed25519 -f $env:USERPROFILE\.ssh\bc_backup_pull -N '""' -C bc-backup-pull`. Keep the two `age1...` public keys and the `.pub` line.
 3. **Server, one root block:** move `/srv/infra` to `<SHA>`, then `backups/server/install.sh --infra-commit <SHA> --recipient ... --recipient ... --pull-key '...'`.
 4. **PC:** `backups\pc\install-task.ps1 -ServerAddress <address> -KeyFile $env:USERPROFILE\.ssh\bc_backup_pull`, start the task once.
 5. **PC:** `verify-restore.sh` with the working key, then `--decrypt-only` with the recovery key (`runbooks/RESTORE_TEST.md`).
 6. **Failure and reboot:** `sudo BK_RECIPIENTS=/dev/null bash /srv/infra/backups/server/backup.sh` (must fail; `verify.sh` shows it; the pull notifies), `sudo systemctl start backchris-backup.service`, reboot, check.
 7. Three nights of automatic backup and pull, then results and closure.
+
+**Open before launch:** post-quantum recipients would need a newer `age` or its plugin on the server, script changes and new tests. Not part of P1-C.
 
 **Undo:** `systemctl disable --now backchris-backup.timer`; `userdel backup-pull`; remove `/var/lib/backup-pull`, `/etc/backchris-backup`, the two units. On the PC `install-task.ps1 -Remove`. Archives are kept unless you decide otherwise.
 
