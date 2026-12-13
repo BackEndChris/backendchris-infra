@@ -193,30 +193,104 @@ These stay unticked in P1-B until the live run produces evidence, and some remai
 
 - Observation, not a defect: `qualify-private.sh` runs `git status` under umask 077, so `/srv/infra/.git/index` is readable by root only and `deploy` cannot run `git status` there (`rev-parse` works). Stricter than needed, no effect on root-run scripts.
 
-## P1-C: off-server backups and disaster recovery (milestone 1.4; proposed 2026-12-12, not approved)
-**Goal.** A copy of everything needed to rebuild exists outside the server, encrypted, and a restore **from that copy** into a fresh environment has been done and recorded. Private, fictional data only; no public activation; sudo-only Docker, root-owned files, password sudo and SSH hardening unchanged.
+## P1-C: off-server backups and disaster recovery (milestone 1.4; detailed 2026-12-13, **awaiting approval**)
 
-**Recommended design**
-| Topic | Recommendation |
+**Goal.** An encrypted copy of everything needed to rebuild leaves the server automatically, and a restore **from that copy** is done and recorded. Private, fictional data only. No public activation; nothing bought; sudo-only Docker, root-owned files, password sudo and SSH settings unchanged.
+
+### Scope and consistency
+| Item | Source | How it is captured |
+| --- | --- | --- |
+| Database | `portfolio_db` | `pg_dump -Fc`, no downtime. Roles are not dumped: `db-init.sh` recreates the app role from `.env` |
+| Database fingerprint | same | Rows and content hash per table, taken from the **same exported snapshot** as the dump, so they match exactly |
+| Release state | `/srv/portfolio/state/` (`current`, `previous`, `release.env`, `history.log`), Infra and Portfolio commit SHAs | files and manifest |
+| Configuration and secrets | `/srv/portfolio/.env`, `/srv/infra/caddy/.env`, `/srv/legal/identity.env` if present | files, inside the encrypted archive only |
+| Certificates | `caddy_data` volume (CA and site keys; later the ACME account) | tar of the volume while Caddy runs; the archive is listed and the root certificate fingerprint recorded |
+| Uploads | none exist yet | added when the media volume appears (Phase 3); revisit sizing then |
+| Not included | images, code, Docker build cache, logs, `caddy_config` | rebuilt from Git at the recorded SHAs; logs follow their own 14-day retention |
+
+- While it runs, the job holds Portfolio's `state/lock`, so no deploy or restore changes the database or state half-way. A deploy started in those seconds is refused and can be repeated. A lock left by a killed backup carries the job's marker and is cleared by the next run; a lock without the marker is never touched. This depends on `deploy.sh`'s lock, so it goes into the Portfolio handoff as a contract.
+- A `MANIFEST` inside the archive lists every file with its SHA-256, the fingerprint, the SHAs and the time. Restore checks against it without printing contents.
+
+### Encryption and key recovery
+- `age` (Ubuntu package 1.1.1 on the server, not installed today; the Windows build on the PC). The server holds **public keys only** and cannot read its own backups.
+- **Two recipients:** a working key (private half in your password manager) and a recovery key (printed or on a USB stick, kept elsewhere). Either one opens every archive.
+- You generate both on your PC. Claude never sees or reads a private key; you run the decrypting step yourself.
+- Losing both keys loses every backup. A new key only protects archives made after it is added.
+- `age` detects a damaged or altered archive but does not prove **who** made it: a compromised server could produce a bad one. So the PC never deletes a copy because the server did.
+
+### Retention and storage
+- Server: the last 7 archives in `/var/backups/backendchris/` (root-owned, readable by the pull group, ciphertext only).
+- PC: 7 daily and 4 weekly, in a folder outside Git and cloud-sync folders. Pruned only after a successful pull, never the newest verified copy.
+- Size: the database dump is 19.5 KB today; an archive should stay well under 1 MB, so both sides together are negligible against 31 GB free. The job refuses to start below 2 GB free and warns above 500 MB per archive (then switch to deduplicating backups).
+- Before real personal data: the privacy notice states this backup retention, and deletion requests age out within it.
+
+### Schedule, transfer and a PC that is off
+- Server: root-owned systemd service and timer, daily 03:00 UTC, `Persistent=true` (a run missed while the server was off happens at boot). Also runnable by hand. The job runs from the pinned checkout.
+- **Pull account (needs approval):** a new user `backup-pull` with no sudo, no Docker, no password, and one SSH key locked to a root-owned command that can only list and read the spool and the status file. The PC key has no passphrase so it can run unattended; if stolen it yields ciphertext only. `deploy` and its key are untouched.
+- PC: a Windows scheduled task, daily and at logon, that runs as soon as possible after a missed start. It fetches **every** archive it does not have yet, not just the newest, and verifies each checksum.
+- Off for up to 7 days: nothing is lost. Longer: a gap in history, and the newest archives still arrive.
+- The pull uses SSH, so a changed residential address does not break it.
+
+### Integrity: what each check proves
+| Level | When | Proves |
+| --- | --- | --- |
+| 1 | every backup, server | dump readable (`pg_restore --list`), tar listing complete, checksum written. **Not restorability** |
+| 2 | every pull, PC | the copy equals what the server wrote |
+| 3 | in P1-C, then monthly and before launch (you run it, about 5 minutes) | decrypts; restores into a throwaway PostgreSQL (same pinned image, no network); fingerprint equals the manifest; the recorded app image reports `/ready` on it; `.env`, state and `caddy_data` files match their hashes; root certificate fingerprint matches |
+| 4 | **not in P1-C** | a replacement server: firewall, installation, secrets, DNS, certificates, real recovery time |
+
+Level 3 is a **local restore**, not disaster recovery. Until level 4 runs, the runbook is unproven end to end, and it will say so.
+
+### Failure detection and notification
+- Server: the job fails closed, deletes plaintext on every exit, and writes a status file. `verify.sh` gains: newest archive under 26 h old, last run succeeded, timer enabled and active.
+- PC: a Windows notification and a log line when a pull fails, the server reports failure, or the newest archive is over 26 h old.
+- Gap: with the PC off, nobody is told. An external dead-man's-switch (an account at an outside service) would close it; proposed with external monitoring (step 8), not here. The server sends no mail.
+
+### Complete server loss (runbook content)
+1. Gather: Hetzner and registrar access, SSH key, newest archive, one private key, the two Git repositories (GitHub or local clones).
+2. Decrypt on the PC; run the level 3 check before using the archive.
+3. New server: firewall, `SETUP.md` steps, Docker install script; clone both repositories at the manifest's SHAs.
+4. Restore `.env` files and `caddy_data` (before Caddy first starts), render or restore legal pages, start Caddy.
+5. Build the recorded image, `deploy.sh <sha> --init`, then `deploy.sh --restore <dump>`; recreate the state pointers.
+6. Update the SSH config, firewall address rules and DNS (public phase only); reinstall the backup job; run every check; record duration and problems.
+If the server was **compromised**: do not reuse `.env` secrets or certificate keys; generate new ones and restore only the data, after looking at it.
+
+**Targets.** Recovery point: at most 24 h on the server's spool, but **off-server it is the age of the PC's newest pull**. Recovery time: 4 h, an estimate until level 4.
+
+### Stages and your part
+| Stage | Work | You |
+| --- | --- | --- |
+| 1 | Scripts, units, tests (CI), runbooks, `verify.sh` checks, `visitor` ignores `0.0.0.0` | approve the push |
+| 2 | Keys | install `age` on the PC, generate two age keys and the pull key, give the public halves |
+| 3 | One pinned root script: package, account, timer, first backup, checks | one sudo command |
+| 4 | PC pull task and first pull | approve the scheduled task |
+| 5 | Level 3 restore with the working key, then decrypt once with the recovery key | run one command each |
+| 6 | One deliberately failed backup (safe override, no service stopped), reboot | one or two sudo commands |
+| 7 | Three unattended nights, results, closure | nothing until closure |
+
+**Acceptance:** stages 3 to 6 pass on the real server and PC; three consecutive automatic backups and pulls; no plaintext left on the server and no secret in logs; `RESTORE_TEST.md` has a log entry; `DISASTER_RECOVERY.md` is complete and marked unproven beyond level 3. Tests only (not provoked live): interrupted job, full disk, stale lock, missed-timer catch-up unless it happens naturally.
+
+### Paid off-server storage (separate decision before launch; nothing bought now)
+Prices from a web search on 2026-12-13, excluding VAT; confirm on the provider's page before deciding.
+
+| Option | About | For | Against |
+| --- | --- | --- | --- |
+| Backblaze B2 | $6.95 per TB-month, so cents at this size | different company from the server; object lock makes copies undeletable for a set time | new account and payment method; US provider, to be named in the privacy notice |
+| Hetzner Storage Box BX11 | €3.20 per month, 1 TB | simple SFTP, EU, known provider | same company and account as the server; far more space than needed |
+| Hetzner Object Storage | €4.99 to €6.49 per month (sources disagree) | S3 interface | same-account risk; poor value at this size |
+
+Recommendation for launch: B2 with object lock, the PC pull kept as a second copy. A level 4 rehearsal needs a temporary server billed by the hour (small cost, availability not guaranteed): a separate approval, recommended once before launch.
+
+### Outstanding limitations and maintenance (reviewed; closed milestones stay closed)
+| Item | Plan |
 | --- | --- |
-| What | `portfolio_db` (`pg_dump -Fc`); `/srv/portfolio/.env` and `state/`; `/srv/infra/caddy/.env`; `caddy_data` (ADR 0002); later `/srv/legal/identity.env` and uploads. Not images or code (rebuilt from Git), not logs |
-| Encryption | `age` (Ubuntu package): the server holds **only the public key**, so it cannot read its own backups. The owner keeps the private key in a password manager plus one offline copy. **Losing it loses the backups** |
-| Job | A reviewed, root-owned script run nightly by a systemd timer; writes one encrypted archive with checksum into a spool folder, keeps 7; fails closed; `verify.sh` fails if the newest archive is older than 26 h |
-| Off-server copy, qualification | The owner's PC pulls over SSH as `deploy`, which can read only the encrypted spool. No new sudo right |
-| Off-server copy, launch | Storage that does not depend on the PC being on (for example a Hetzner Storage Box, paid). **Separate decision before public launch**; nothing is bought in this milestone |
-| Retention | Spool 7 days; off-server 7 daily and 4 weekly. The privacy notice must state backup retention once real personal data exists |
-| Targets | Recovery point 24 h (only true once copies are automatic), recovery time 4 h |
-
-**Acceptance**
-1. Nightly archive produced by the timer on the real server, checksum verified, no plaintext left behind, secrets never in logs.
-2. Archive pulled to the PC; decrypted **there** with the owner's key; database restored into a throwaway PostgreSQL 18 in local Docker; per-table rows and content hashes equal the server's fingerprint. This is the first evidence of real restorability.
-3. A backup made to fail (stopped database, full spool, missing key) is reported as failed, never as success (tests; one safe case live).
-4. `runbooks/DISASTER_RECOVERY.md` and `runbooks/RESTORE_TEST.md`: rebuild from an empty server using only Git, the archive and the private key, including firewall, DNS and secrets.
-5. Reboot: the timer survives.
-
-**Not in this milestone, and why:** a full rebuild on a second temporary server is the only proof of the whole runbook; it costs money and needs its own approval (recommended once, before launch). Until then the runbook is unproven end to end.
-
-**Decisions needed from the owner:** approve the milestone; `age` as a new server package; a new root systemd timer; custody of the private key; whether the recovery targets fit.
+| Caddy recreation after a real IP change unverified | closes at the next address change; not part of P1-C |
+| Rollback onto a newer schema not exercised | Portfolio's next schema change |
+| Qualification dump never restored, on the same disk | superseded once level 3 passes; deleting it then needs your yes |
+| Pending updates (2026-12-13): gcc runtime libraries (security), gnupg set, `landscape-common`, `tmux`; no reboot flag | check at stage 3 that unattended upgrades applied the security ones; the rest is routine |
+| Journal retention check on or after 2026-12-26 | do it then |
+| `fail2ban` absent; password logins are off | decide before launch |
+| Firefox qualification profile | delete when private qualification ends |
 
 ## Temporary owner-only route (approved 2026-12-10, built 2026-12-11)
 - `SITE_MODE=private` with `FRONT=portfolio` in `caddy/.env`: requests from the owner's IPv4 reach `portfolio-app:8000`; **everyone else gets no response** (the earlier design showed them the placeholder; nothing is public now).
