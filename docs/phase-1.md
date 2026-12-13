@@ -314,7 +314,8 @@ Recommendation for launch: B2 with object lock, the PC pull kept as a second cop
 - **Install (2026-12-13 22:23 UTC, run by the owner):** `BACKUP INSTALLATION COMPLETE` at `458c581`. Checked as `deploy`: pins `458c581` / `78c0a84`, `age` 1.1.1, `backup-pull` in its own group only, root-owned key list and forced command, the owner's two recipients, timer enabled with next run 03:00 UTC (04:00 Berlin), only 22/80/443 listening.
 - **Real pull key over the Internet:** list, status and download work (71,994 bytes, checksum equal, two recipient stanzas). Refused: no command, shell, other commands, path tricks, `scp`, `sftp`, terminal, local and remote forwarding.
 - **Scheduled task (registered 22:24 UTC):** started through the Windows scheduler, result 0, first archive stored, no alert; two triggers, runs when missed, not elevated. Its **timed and logon triggers have not fired yet**.
-- **Open:** restore with both real keys, failure notification, reboot and logon, three nights, missed run.
+- **Restore with the real keys (owner-run, 2026-12-13, outputs reported not read by Claude):** working key: decryption, file hashes, database (8 tables, 45 rows identical), `78c0a84` serving it, configuration, release state and certificates all passed (levels 1 to 3). Recovery key: decryption and file hashes (level 1). `age` 1.4 showed its legacy-key warning, as expected. **Level 4, replacement server: not verified.**
+- **Open:** failure notification, reboot and logon, three nights, missed run.
 
 **Open before launch:** post-quantum recipients would need a newer `age` or its plugin on the server, script changes and new tests. Not part of P1-C.
 

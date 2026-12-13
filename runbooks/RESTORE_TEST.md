@@ -28,3 +28,5 @@ bash backups/pc/verify-restore.sh --key /path/to/usb/recovery.key --decrypt-only
 ## Log
 | Date | Backup used | Key | Levels passed | Duration | Notes |
 | --- | --- | --- | --- | --- | --- |
+| 2026-12-13 | `bc-backup-20261213T222308Z` (first real archive) | working, from the password manager | 1, 2, 3 | not timed | run by the owner: 8 tables, 45 rows identical; `78c0a84` served them |
+| 2026-12-13 | same | recovery | 1 (decrypt and hashes only) | not timed | run by the owner |
