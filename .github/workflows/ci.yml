@@ -29,6 +29,17 @@ jobs:
         run: bash server/tests/test_owner_route_check.sh
       - name: install-docker.sh failure handling (stubbed)
         run: bash server/tests/test_install_docker.sh
+      - name: run-pull.ps1 (PC notification wrapper)
+        shell: pwsh
+        run: ./backups/tests/test_run_pull.ps1 -Bash /usr/bin/bash
+
+  backups:
+    name: Backup, pull account and restore (real PostgreSQL, age, sshd)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Backup tests
+        run: bash backups/tests/test_backups.sh
 
   caddy:
     name: Caddy config and runtime

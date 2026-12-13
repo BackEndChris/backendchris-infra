@@ -24,6 +24,7 @@ Shared infrastructure for `backendchris.dev` (portfolio + Pokemon API + RouteWis
 Run before every commit; all must pass (CI runs the same):
 - `bash server/tests/test_verify.sh` (Linux; on Windows run it in a container, see the file header)
 - `bash caddy/tests/test_runtime.sh` (Docker, ports 80/443 free)
+- `bash backups/tests/test_backups.sh` (Docker) and `backups/tests/test_run_pull.ps1` when `backups/` changes
 - In `caddy/` with a `.env` copied from `.env.example`: `docker compose config -q` and `docker compose run --rm caddy caddy validate --config /etc/caddy/Caddyfile`
 - Gitleaks: `docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0 git /repo --redact`
 - `verify.sh` checks must be **fail-closed**: a failing or missing command is FAIL, never PASS. Add a test case to `test_verify.sh` for every new check.

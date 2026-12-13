@@ -34,3 +34,6 @@ From `backendchris-infra`, 2026-12-10 (decision 0006). It changes item 3 of "Inf
 ## Update 2026-12-12 (P1-B closed)
 - `78c0a84` passed the renewed qualification on the server (full drill from `f869a9f`, refused restore, restore equality, legal route contract, reboot), with infra `9bfcede`. Record that SHA in "Renewed live qualification". Rollback onto a newer schema was not exercised (both at `0002`).
 
+## Update 2026-12-13 (backups, P1-C)
+Contract Infra now depends on; please keep or announce changes: `scripts/deploy.sh` takes its lock as the directory `state/lock` (mkdir, removed with rmdir, no trap before it is taken). Infra's nightly backup takes the same lock for a few seconds at 04:00 Europe/Berlin, so a deploy started then is refused and can be repeated. The backup also reads `.env`, `state/current`, `state/previous` and the Dockerfile's `image@sha256` pins.
+

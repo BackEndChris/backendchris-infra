@@ -10,7 +10,8 @@
 #
 # Paths can be overridden for testing (server/tests/test_verify.sh):
 #   INFRA_DIR (default /srv/infra), ETC_DIR (default /etc),
-#   TRUST_UID (default 0, the required owner of INFRA_DIR), LEGAL_BASE (default /srv/legal)
+#   TRUST_UID (default 0, the required owner of INFRA_DIR), LEGAL_BASE (default /srv/legal),
+#   BACKUP_SPOOL, BACKUP_HOME, BACKUP_LIB
 
 set -u
 
@@ -96,6 +97,34 @@ check "docker group has no members" bash -c \
 check "$INFRA_DIR and its parent are root-owned and not writable by others" bash -c \
   "bad=\"\$(find '$INFRA_DIR' ! -type l \\( ! -uid $TRUST_UID -o -perm /022 \\) -print -quit)\" || exit 1; [ -z \"\$bad\" ] || exit 1
    p=\"\$(stat -c '%u %a' '$INFRA_DIR/..')\" || exit 1; [ \"\${p%% *}\" = $TRUST_UID ] && [ \$((8#\${p##* } & 8#022)) -eq 0 ]"
+
+echo "== Backups"
+SPOOL="${BACKUP_SPOOL:-/var/backups/backendchris}"
+BHOME="${BACKUP_HOME:-/var/lib/backup-pull}"
+BLIB="${BACKUP_LIB:-/usr/local/lib/backchris}"
+# Checked once any part of the backup job is there, so a half-removed installation fails.
+if [ -e "$ETC_DIR/backchris-backup" ] || [ -e "$ETC_DIR/systemd/system/backchris-backup.timer" ] || [ -e "$BHOME" ]; then
+  unit_as() { check "$1 matches the repo" cmp -s "$INFRA_DIR/backups/server/$2" "$3"; }
+  unit_as "backup service" backchris-backup.service "$ETC_DIR/systemd/system/backchris-backup.service"
+  unit_as "backup timer" backchris-backup.timer "$ETC_DIR/systemd/system/backchris-backup.timer"
+  unit_as "backup-pull forced command" backup-serve.sh "$BLIB/backup-serve"
+  check "backup timer enabled" systemctl is-enabled backchris-backup.timer
+  check "backup timer active"  systemctl is-active backchris-backup.timer
+  check "backups are encrypted to two different keys" bash -c \
+    'n="$(grep -cE "^age1[0-9a-z]{58}$" "$1")" || exit 1; [ "$n" = 2 ] && [ "$(sort -u "$1" | grep -c .)" = 2 ]' _ "$ETC_DIR/backchris-backup/recipients"
+  check "backup-pull has one restricted, forced-command key" bash -c \
+    '[ "$(grep -c . "$1")" = 1 ] && grep -qE "^restrict,command=\"$2/backup-serve\" ssh-ed25519 " "$1" || exit 1
+     [ "$(stat -c "%u %a" "$1")" = "$3 644" ] && [ "$(stat -c "%u %a" "$4")" = "$3 755" ]' \
+    _ "$BHOME/.ssh/authorized_keys" "$BLIB" "$TRUST_UID" "$BHOME"
+  check "backup-pull is in no other group" bash -c 'g="$(id -nG backup-pull)" || exit 1; [ "$g" = backup-pull ]'
+  check "backup-pull has no password" bash -c 's="$(passwd -S backup-pull)" || exit 1; grep -q "^backup-pull L " <<<"$s"'
+  check "backup spool is not writable by others" bash -c '[ "$(stat -c "%u %a" "$1")" = "$2 750" ]' _ "$SPOOL" "$TRUST_UID"
+  check "last backup run succeeded" grep -qx 'result=ok' "$SPOOL/status"
+  check "newest backup is under 26 hours old" bash -c \
+    'n="$(find "$1" -maxdepth 1 -type f -name "bc-backup-*.tar.age" -mmin -1560 -print -quit)" || exit 1; [ -n "$n" ]' _ "$SPOOL"
+else
+  echo "DEFERRED  backups are not installed (backups/server/install.sh)"
+fi
 
 echo "== Disk"
 check "at least 8 GB free on /" bash -c \

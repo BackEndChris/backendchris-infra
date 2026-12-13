@@ -526,7 +526,7 @@ visitor() {
   own="$(grep -cE "(^|[^0-9.])${oq}([^0-9.]|\$)" <<<"$logs")"
   caddy_lines="$(grep -cE '(^|[^0-9.])172\.30\.0\.2([^0-9.]|$)' <<<"$logs")"
   bad_lines="$(grep -E '(^|[^0-9.])172\.30\.0\.2([^0-9.]|$)' <<<"$logs" | grep -vcF '"GET /health HTTP/1.1"')"
-  other="$(grep -oE '[0-9]{1,3}(\.[0-9]{1,3}){3}' <<<"$logs" | grep -vxF -e "$owner" -e 172.30.0.2 -e 127.0.0.1 | wc -l)"
+  other="$(grep -oE '[0-9]{1,3}(\.[0-9]{1,3}){3}' <<<"$logs" | grep -vxF -e "$owner" -e 172.30.0.2 -e 127.0.0.1 -e 0.0.0.0 | wc -l)" # 0.0.0.0: the server's startup line
   step "Visitor address handling (counts only; no address is printed)"
   echo "log lines carrying the owner's address: $own"
   echo "log lines from Caddy's own address: $caddy_lines (not a health probe: $bad_lines)"

@@ -21,7 +21,8 @@ STUBS="$WORK/stubs"; mkdir -p "$STUBS"
 
 stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$STUBS/$1"; chmod +x "$STUBS/$1"; }
 
-stub id          'case "$1" in -u) echo 0;; -nG) [ "${T_GROUPS-}" = FAIL ] && exit 1; echo "$T_GROUPS";; esac'
+stub passwd      '[ "${T_PASSWD-}" = FAIL ] && exit 1; echo "$2 ${T_PASSWD:-L} 2026-12-13 0 99999 7 -1"'
+stub id          'case "$1" in -u) echo 0;; -nG) [ "$2" = backup-pull ] && { echo "$T_BK_GROUPS"; exit 0; }; [ "${T_GROUPS-}" = FAIL ] && exit 1; echo "$T_GROUPS";; esac'
 stub sudo        'echo "$T_SUDO_HOME"'
 stub getent      '[ "${T_GETENT-}" = FAIL ] && exit 2; echo "$T_GETENT"'
 stub df          '[ "${T_DF-}" = FAIL ] && exit 1; printf "Avail\n%s\n" "$T_DF"'
@@ -86,6 +87,7 @@ good_env() {
   export T_GROUPS='deploy sudo users' T_GETENT='docker:x:988:' T_DF=30000000 T_SUDO_HOME=/root
   mkdir -p "$INFRA/server"; cp -r "$HERE/../docker" "$INFRA/server/docker"
   ETC="$WORK/etc"; rm -rf "$ETC"
+  rm -rf "${WORK:?}/bk" # no backup job unless a case installs one
   mkdir -p "$ETC/docker" "$ETC/systemd/journald.conf.d" "$ETC/systemd/system" "$ETC/rsyslog.d"
   cp "$HERE/../docker/daemon.json" "$ETC/docker/daemon.json"
   cp "$HERE/../docker/journald-retention.conf" "$ETC/systemd/journald.conf.d/50-retention.conf"
@@ -95,7 +97,7 @@ good_env() {
 }
 
 PASSED=0; FAILED=0
-run_verify() { INFRA_DIR="$INFRA" ETC_DIR="$ETC" TRUST_UID="$(command id -u)" LEGAL_BASE="$LEGAL" PATH="$STUBS:$PATH" bash "$VERIFY" "$T_DOMAIN" $MODE_ARG 2>&1; }
+run_verify() { BACKUP_SPOOL="$WORK/bk/spool" BACKUP_HOME="$WORK/bk/home" BACKUP_LIB="$WORK/bk/lib" INFRA_DIR="$INFRA" ETC_DIR="$ETC" TRUST_UID="$(command id -u)" LEGAL_BASE="$LEGAL" PATH="$STUBS:$PATH" bash "$VERIFY" "$T_DOMAIN" $MODE_ARG 2>&1; }
 # case "<name>" "<expected FAIL line, or empty for none>" <expected exit code>
 case_() {
   local name="$1" expect="$2" code="$3" out rc
@@ -198,6 +200,52 @@ good_env; echo '[PLACEHOLDER] text' >"$LEGAL/public/datenschutz.html"
                                               case_ "public: app placeholder left in a page"   "legal pages hold no [PLACEHOLDER]" 1
 good_env; rm "$LEGAL/public/impressum.html"; case_ "public: page missing fails the marker check" "legal pages hold no [PLACEHOLDER]" 3
 good_env; rm "$LEGAL/identity.env";           case_ "public: identity.env missing"             "legal folder and details are private" 1
+
+# ---- backups (checked once any part of the job is installed)
+backup_env() {
+  good_env
+  export T_BK_GROUPS=backup-pull T_PASSWD=L
+  BK="$WORK/bk"; rm -rf "${BK:?}"; mkdir -p "$BK/spool" "$BK/home/.ssh" "$BK/lib" "$INFRA/backups/server" "$ETC/backchris-backup"
+  cp "$HERE/../../backups/server/"* "$INFRA/backups/server/"; chmod -R go-w "$INFRA"
+  cp "$INFRA/backups/server/backchris-backup.service" "$INFRA/backups/server/backchris-backup.timer" "$ETC/systemd/system/"
+  cp "$INFRA/backups/server/backup-serve.sh" "$BK/lib/backup-serve"
+  printf 'age1%s\nage1%s\n' "$(printf 'q%.0s' {1..58})" "$(printf 'p%.0s' {1..58})" >"$ETC/backchris-backup/recipients"
+  echo "restrict,command=\"$BK/lib/backup-serve\" ssh-ed25519 AAAA pc" >"$BK/home/.ssh/authorized_keys"
+  chmod 644 "$BK/home/.ssh/authorized_keys"; chmod 755 "$BK/home"; chmod 750 "$BK/spool"
+  echo 'result=ok' >"$BK/spool/status"; touch "$BK/spool/bc-backup-20260101T000000Z.tar.age"
+}
+good_env; rm -rf "${WORK:?}/bk"
+if run_verify | grep -q '^DEFERRED  backups are not installed'; then echo "ok    backups not installed: deferred, not passed"; PASSED=$((PASSED + 1))
+else echo "FAIL  backups not installed: deferred"; FAILED=$((FAILED + 1)); fi
+backup_env;                                   case_ "backups: healthy installation, all PASS"  ""  0
+backup_env; echo x >>"$ETC/systemd/system/backchris-backup.service"
+                                              case_ "backup unit differs"                      "backup service matches the repo" 1
+backup_env; rm "$ETC/systemd/system/backchris-backup.timer"
+                                              case_ "backup timer file removed"                "backup timer matches the repo" 1
+backup_env; rm "$BK/lib/backup-serve";        case_ "forced command missing"                   "backup-pull forced command matches" 1
+backup_env; T_SYSTEMCTL_FAIL='is-enabled:backchris-backup.timer'
+                                              case_ "backup timer disabled"                    "backup timer enabled" 1
+backup_env; T_SYSTEMCTL_FAIL='is-active:backchris-backup.timer'
+                                              case_ "backup timer inactive"                    "backup timer active" 1
+backup_env; head -n 1 "$ETC/backchris-backup/recipients" >"$WORK/one"; cp "$WORK/one" "$ETC/backchris-backup/recipients"
+                                              case_ "only one recipient"                       "backups are encrypted to two" 1
+backup_env; cat "$WORK/one" "$WORK/one" >"$ETC/backchris-backup/recipients"
+                                              case_ "the same recipient twice"                 "backups are encrypted to two" 1
+backup_env; echo 'ssh-ed25519 BBBB extra' >>"$BK/home/.ssh/authorized_keys"
+                                              case_ "a second, unrestricted key"               "backup-pull has one restricted" 1
+backup_env; echo 'ssh-ed25519 AAAA pc' >"$BK/home/.ssh/authorized_keys"
+                                              case_ "key without the restriction"              "backup-pull has one restricted" 1
+backup_env; chmod 775 "$BK/home";             case_ "account home writable"                    "backup-pull has one restricted" 1
+backup_env; T_BK_GROUPS='backup-pull sudo';   case_ "backup-pull gained a group"               "backup-pull is in no other group" 1
+backup_env; T_PASSWD=P;                       case_ "backup-pull has a password"               "backup-pull has no password" 1
+backup_env; T_PASSWD=FAIL;                    case_ "passwd fails"                             "backup-pull has no password" 1
+backup_env; chmod 770 "$BK/spool";            case_ "spool writable by the group"              "backup spool is not writable" 1
+backup_env; echo 'result=failed' >"$BK/spool/status"
+                                              case_ "last backup failed"                       "last backup run succeeded" 1
+backup_env; rm "$BK/spool/status";            case_ "no status file"                           "last backup run succeeded" 1
+backup_env; touch -d '2 days ago' "$BK"/spool/*.tar.age
+                                              case_ "newest backup too old"                    "newest backup is under 26 hours" 1
+backup_env; rm "$BK"/spool/*.tar.age;         case_ "no backup at all"                         "newest backup is under 26 hours" 1
 
 if ! command -v dig >/dev/null 2>&1; then
   rm -f "$STUBS/dig"

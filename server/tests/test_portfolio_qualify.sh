@@ -411,6 +411,9 @@ t "a longer address is not mistaken for the owner's"  exit_is 1 run visitor
 provisioned; T_LOGS=$'INFO: 198.51.100.23:1 - "GET / HTTP/1.1" 200 OK\nINFO: 8.8.8.8:1 - "GET / HTTP/1.1" 200 OK'; export T_LOGS
 t "other addresses are reported but do not fail"     exit_is 0 run visitor
 t "  and are counted"                                grep -q "informational): 1" "$R"/visitor-*.log
+provisioned; T_LOGS=$'INFO: Uvicorn running on http://0.0.0.0:8000\nINFO: 198.51.100.23:1 - "GET / HTTP/1.1" 200 OK'; export T_LOGS
+t "the app's startup line passes"                    exit_is 0 run visitor
+t "  and 0.0.0.0 is not counted as another address"  grep -q "informational): 0" "$R"/visitor-*.log
 unset T_LOGS
 provisioned; T_STATE="running unhealthy"; export T_STATE; t "visitor refuses an unhealthy app" exit_is 1 run visitor
 unset T_STATE

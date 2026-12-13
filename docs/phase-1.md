@@ -193,7 +193,7 @@ These stay unticked in P1-B until the live run produces evidence, and some remai
 
 - Observation, not a defect: `qualify-private.sh` runs `git status` under umask 077, so `/srv/infra/.git/index` is readable by root only and `deploy` cannot run `git status` there (`rev-parse` works). Stricter than needed, no effect on root-run scripts.
 
-## P1-C: off-server backups and disaster recovery (milestone 1.4; detailed 2026-12-13, **awaiting approval**)
+## P1-C: off-server backups and disaster recovery (milestone 1.4; approved 2026-12-13, **implemented and tested locally, not yet on the server**)
 
 **Goal.** An encrypted copy of everything needed to rebuild leaves the server automatically, and a restore **from that copy** is done and recorded. Private, fictional data only. No public activation; nothing bought; sudo-only Docker, root-owned files, password sudo and SSH settings unchanged.
 
@@ -225,7 +225,7 @@ These stay unticked in P1-B until the live run produces evidence, and some remai
 - Before real personal data: the privacy notice states this backup retention, and deletion requests age out within it.
 
 ### Schedule, transfer and a PC that is off
-- Server: root-owned systemd service and timer, daily 03:00 UTC, `Persistent=true` (a run missed while the server was off happens at boot). Also runnable by hand. The job runs from the pinned checkout.
+- Server: root-owned systemd service and timer, daily 04:00 Europe/Berlin (03:00 UTC in winter, 02:00 in summer), `Persistent=true` (a run missed while the server was off happens at boot). Also runnable by hand. The job runs from the pinned checkout.
 - **Pull account (needs approval):** a new user `backup-pull` with no sudo, no Docker, no password, and one SSH key locked to a root-owned command that can only list and read the spool and the status file. The PC key has no passphrase so it can run unattended; if stolen it yields ciphertext only. `deploy` and its key are untouched.
 - PC: a Windows scheduled task, daily and at logon, that runs as soon as possible after a missed start. It fetches **every** archive it does not have yet, not just the newest, and verifies each checksum.
 - Off for up to 7 days: nothing is lost. Longer: a gap in history, and the newest archives still arrive.
@@ -291,6 +291,26 @@ Recommendation for launch: B2 with object lock, the PC pull kept as a second cop
 | Journal retention check on or after 2026-12-26 | do it then |
 | `fail2ban` absent; password logins are off | decide before launch |
 | Firefox qualification profile | delete when private qualification ends |
+
+### Additional acceptance requirements (owner, 2026-12-13)
+`backup-pull` only lists and downloads; both keys can recover, private keys never on the server or in Git; a failed or cut-off backup or transfer never replaces or deletes the last good copy; exact release identifiers, Infra commits and image digests are recorded; 04:00 Europe/Berlin; missed, duplicate, retention and notification behaviour verified; results separate archive readability, database restoration, configuration recovery and replacement-server recovery.
+
+### Verified locally (2026-12-13; nothing on the server or the PC's scheduler)
+- `backups/tests/test_backups.sh`, real PostgreSQL 18, `age`, `sshd` and the real installer in a container: 137 checks, 0 failed. Refused over SSH: shell, terminal, other commands, path tricks, `scp`, `sftp`, local and remote forwarding, password. Failed runs (deploy running, bad recipients, low disk, database stopped, volume missing, `pg_dump` failing) leave earlier archives untouched.
+- The restore check with real containers: 11 checks, 0 failed; also run with Portfolio `78c0a84`'s own migrations and seed: 8 tables, 45 rows equal, `/ready` and `/` answer. Keys were throwaway test keys.
+- `test_run_pull.ps1` 8/0 (no task registered, no notification shown); `systemd-analyze calendar` confirms both clock-change offsets; `verify.sh` tests 81/0.
+- **Not verified:** anything under real systemd, on the real server, over the Internet, the Windows task and notification, the owner's keys, `age` on Windows. A replacement server: not part of P1-C.
+
+### Live execution (after review, push and green CI; `<SHA>` is the approved commit)
+1. **PC:** `winget install --id FiloSottile.age -e`, then a new terminal.
+2. **PC, keys:** `age-keygen -o working.key` (store the file's contents in the password manager, delete the file); `age-keygen -o recovery.key` (USB or print, then delete the local file); `ssh-keygen -t ed25519 -f $env:USERPROFILE\.ssh\bc_backup_pull -N '""' -C bc-backup-pull`. Keep the two `age1...` public keys and the `.pub` line.
+3. **Server, one root block:** move `/srv/infra` to `<SHA>`, then `backups/server/install.sh --infra-commit <SHA> --recipient ... --recipient ... --pull-key '...'`.
+4. **PC:** `backups\pc\install-task.ps1 -ServerAddress <address> -KeyFile $env:USERPROFILE\.ssh\bc_backup_pull`, start the task once.
+5. **PC:** `verify-restore.sh` with the working key, then `--decrypt-only` with the recovery key (`runbooks/RESTORE_TEST.md`).
+6. **Failure and reboot:** `sudo BK_RECIPIENTS=/dev/null bash /srv/infra/backups/server/backup.sh` (must fail; `verify.sh` shows it; the pull notifies), `sudo systemctl start backchris-backup.service`, reboot, check.
+7. Three nights of automatic backup and pull, then results and closure.
+
+**Undo:** `systemctl disable --now backchris-backup.timer`; `userdel backup-pull`; remove `/var/lib/backup-pull`, `/etc/backchris-backup`, the two units. On the PC `install-task.ps1 -Remove`. Archives are kept unless you decide otherwise.
 
 ## Temporary owner-only route (approved 2026-12-10, built 2026-12-11)
 - `SITE_MODE=private` with `FRONT=portfolio` in `caddy/.env`: requests from the owner's IPv4 reach `portfolio-app:8000`; **everyone else gets no response** (the earlier design showed them the placeholder; nothing is public now).

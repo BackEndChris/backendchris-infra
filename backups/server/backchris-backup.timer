@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily backup at 04:00 German time
+
+[Timer]
+# 03:00 UTC in winter, 02:00 UTC in summer. The server itself stays on UTC.
+OnCalendar=*-*-* 04:00:00 Europe/Berlin
+# A run missed while the server was off happens right after boot.
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

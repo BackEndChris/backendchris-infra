@@ -1,17 +1,30 @@
 # Restore test
 
-**Why:** a backup that has never been restored is only a hope. Before launch, both PostgreSQL databases and the uploaded files must be restored successfully into a fresh environment (PRD success criteria and FR6).
+**Why:** a backup that has never been restored is only a hope. Run this after installing backups, then monthly and before launch.
 
-> Outline for now. The commands are added in Phase 1 (portfolio database and uploads) and Phase 4 (Pokemon database). The full test runs in Phase 5.
+## What the results mean
+| Level | Proven by | Says |
+| --- | --- | --- |
+| 1 Archive readable | `verify-restore.sh` section 1; the server also lists the dump when it makes it | checksum, decryption, file hashes |
+| 2 Database restored | section 2 | `pg_restore` works; tables, rows and content hashes equal the server's; the recorded release answers `/ready` on it |
+| 3 Configuration recovered | section 3 | `.env` files, release state and certificate storage are there and intact |
+| 4 Replacement server | **only a real rebuild** (`DISASTER_RECOVERY.md`) | firewall, installation, DNS, certificates, recovery time |
 
-## Procedure
-1. Pick the latest off-server backup set.
-2. Restore it into a fresh, separate environment (a temporary server or local Docker), never over production.
-3. Restore `portfolio_db`, `pokemon_db` and the uploads volume.
-4. Start the apps against the restored data.
-5. Check that the content slots, the CV file, the CV requests and the Pokemon base data are all present.
-6. Record the date, the backup used, how long it took, and any problems in the log below.
+Levels 1 to 3 passing is **not** disaster recovery.
+
+## Run it (Git Bash, Docker Desktop running, in the repository folder)
+You run this yourself; the private key is not to be shown to anyone.
+
+```bash
+bash backups/pc/verify-restore.sh --key - --app-repo ../backendchris-portfolio --latest
+```
+It asks for the key (paste with Shift+Insert; nothing is shown). About 5 minutes the first time.
+
+The recovery key, at least once and after any key change:
+```bash
+bash backups/pc/verify-restore.sh --key /path/to/usb/recovery.key --decrypt-only --latest
+```
 
 ## Log
-| Date | Backup used | Result | Duration | Notes |
-| --- | --- | --- | --- | --- |
+| Date | Backup used | Key | Levels passed | Duration | Notes |
+| --- | --- | --- | --- | --- | --- |
