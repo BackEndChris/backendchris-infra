@@ -182,7 +182,7 @@ These stay unticked in P1-B until the live run produces evidence, and some remai
 **P1-B acceptance.** Full drill, refused restore, restore equality, legal route contract, visitor address, reboot persistence, private access and resource measurement: **passed on the real server**.
 
 **Limitations carried forward**
-1. Caddy recreation after an actual IP change with the corrected script: **not verified live**. The next real address change closes it (three firewall rules, then `qualify-private.sh`).
+1. ~~Caddy recreation after an actual IP change with the corrected script: not verified live.~~ **Closed 2026-12-13** on a real address change, at infra `458c581`: the owner updated the three firewall rules and ran `qualify-private.sh` (all checks passed, owner-reported). Checked independently: a new Caddy process (22:43:55 UTC; the app's processes unchanged), `/`, `/impressum` and `/datenschutz` 200 and `/ready` 404 from the new address with `PRIVATE-TEST` pages, the chain verifying against the original root (fingerprint unchanged), so certificate storage survived.
 2. Rollback onto a newer schema: not exercised (both releases are at `0002`).
 3. The qualification backup: readability only (`pg_restore --list`), never restored, same disk, **not an off-server backup**.
 4. Tests only (CI), never provoked live: the `reset` refusals, the refused-restore failure variants, the resource-guard stop during a deploy, `verify.sh` public-mode marker check, `owner-route-check.sh` failure detection; Portfolio's mode-700 folder creation is Portfolio CI only.
@@ -284,7 +284,7 @@ Recommendation for launch: B2 with object lock, the PC pull kept as a second cop
 ### Outstanding limitations and maintenance (reviewed; closed milestones stay closed)
 | Item | Plan |
 | --- | --- |
-| Caddy recreation after a real IP change unverified | closes at the next address change; not part of P1-C |
+| Caddy recreation after a real IP change unverified | **closed 2026-12-13** (see P1-B limitation 1) |
 | Rollback onto a newer schema not exercised | Portfolio's next schema change |
 | Qualification dump never restored, on the same disk | superseded once level 3 passes; deleting it then needs your yes |
 | Pending updates (2026-12-13): gcc runtime libraries (security), gnupg set, `landscape-common`, `tmux`; no reboot flag | check at stage 3 that unattended upgrades applied the security ones; the rest is routine |
@@ -318,6 +318,7 @@ Recommendation for launch: B2 with object lock, the PC pull kept as a second cop
 - **Failure drill (2026-12-13 22:32 UTC):** forced failure (`BK_RECIPIENTS=/dev/null`, owner-run): expected messages and the `verify.sh` FAIL (owner-reported); Windows notification seen by the owner; alert file named the reason, task result 2; server status `failed` kept the last success; no archive made, previous copy identical on server, PC and checksum.
 - **Recovery (22:36 UTC):** good run through the real service, `verify.sh` passed (owner-reported); task run by Claude: new archive (71,994 bytes, two recipients) equal on server and PC, alert cleared, result 0. Retention pruned the same-day 22:23 archive on both sides, as designed; so **the newest archive has not itself been restore-tested**.
 - **Home address changed** (seen 22:38 UTC: web ports time out, SSH works); firewall and `OWNER_IP` to be updated before the reboot.
+- **Baseline before the reboot (22:45 UTC):** boot `bf732b0e…`, pins `458c581` / `78c0a84`, timer enabled with next run 2026-12-14 03:00 UTC, listeners 22/80/443, newest archive `20261213T223610Z` on server and PC, task result 0.
 - **Open:** failure notification, reboot and logon, three nights, missed run.
 
 **Open before launch:** post-quantum recipients would need a newer `age` or its plugin on the server, script changes and new tests. Not part of P1-C.
