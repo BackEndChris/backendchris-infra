@@ -29,7 +29,7 @@ stub df          '[ "${T_DF-}" = FAIL ] && exit 1; printf "Avail\n%s\n" "$T_DF"'
 stub sshd        '[ "${T_SSHD-}" = FAIL ] && exit 255; printf "%s\n" "$T_SSHD"'
 stub systemctl   'case " ${T_SYSTEMCTL_FAIL-} " in *" $1:$2 "*) exit 1;; esac; echo ok'
 stub apt-config  '[ "${T_APT-}" = FAIL ] && exit 1; printf "%s\n" "$T_APT"'
-stub timedatectl 'echo "$T_TZ"'
+stub timedatectl 'case "$*" in *NTPSynchronized*) echo "${T_NTP-yes}" ;; *) echo "$T_TZ" ;; esac'
 stub docker '
 case "$1 $2" in
   "network inspect") [ "${T_NO_NETWORK-}" = 1 ] && exit 1; echo "[{}]";;
@@ -118,7 +118,7 @@ good_env; T_APT='APT::Periodic::Unattended-Upgrade "0";'
                                               case_ "unattended upgrades switched off in APT"  "daily unattended upgrades configured" 1
 good_env; T_APT=FAIL;                         case_ "apt-config fails"                         "daily unattended upgrades configured" 1
 good_env; T_SYSTEMCTL_FAIL='is-active:docker'; case_ "docker not running"                       "docker running" 1
-good_env; T_NO_CADDY=1;                       case_ "caddy container missing"                  "caddy container healthy" 5
+good_env; T_NO_CADDY=1;                       case_ "caddy container missing"                  "caddy container healthy" 6
 good_env; T_CADDY_IP=172.30.0.129;            case_ "caddy lost its reserved address"          "caddy has the trusted address 172.30.0.2" 1
 good_env; chmod 644 "$INFRA/caddy/.env";      case_ ".env readable by others"                  "caddy/.env is mode 600" 1
 good_env; T_GIT=FAIL;                         case_ "git fails (not a repo / dubious ownership)" "no .env tracked by git" 1
@@ -133,6 +133,8 @@ good_env; T_AAAA=2001:db8::1;                 case_ "AAAA record published"     
 good_env; T_AAAA_WWW=2001:db8::1;             case_ "AAAA record on www"                       "no AAAA record for" 1
 good_env; T_A='';                             case_ "no A record"                              "an A record exists" 1
 good_env; T_DIG=FAIL;                         case_ "dig fails"                                "no AAAA record for" 2
+good_env; export T_NTP=no;                    case_ "clock not synchronised"                   "clock is synchronised" 1
+unset T_NTP
 good_env; T_HTTP_CODE=502;                    case_ "site answers 502"                         "https://example.test answers 200" 1
 
 good_env; echo '{}' > "$ETC/docker/daemon.json";   case_ "daemon.json differs"        "Docker daemon.json matches the repo" 1
@@ -193,9 +195,17 @@ private_env; echo '<p>real</p>' >"$LEGAL/private-test/impressum.html"
                                               case_ "private: test page without the marker"    "caddy serves the fictional pages" 1
 private_env; rm "$LEGAL/private-test/datenschutz.html"
                                               case_ "private: test page missing"               "legal pages rendered" 2
+private_env; : >"$LEGAL/published"; T_A=203.0.113.7
+                                              case_ "private after publication: records stay"   ""  0
+private_env; : >"$LEGAL/published"; T_A=203.0.113.7; T_AAAA=2001:db8::1
+                                              case_ "private after publication: AAAA record"    "no AAAA record for" 1
 good_env; T_ENV='SITE_MODE=private';          case_ "public: caddy still private"              "caddy is in public mode" 1
 good_env; echo 'PRIVATE-TEST' >"$LEGAL/public/impressum.html"
                                               case_ "public: fictional page left behind"       "legal pages are not the fictional" 1
+good_env; T_ENV=$'SITE_MODE=public\nFRONT=portfolio'
+                                              case_ "public app with the placeholder notice"   "privacy notice describes the app" 1
+good_env; T_ENV=$'SITE_MODE=public\nFRONT=portfolio'; echo '<meta name="bc-notice" content="app">' >"$LEGAL/public/datenschutz.html"
+                                              case_ "public app with the app notice"           ""  0
 good_env; echo '[PLACEHOLDER] text' >"$LEGAL/public/datenschutz.html"
                                               case_ "public: app placeholder left in a page"   "legal pages hold no [PLACEHOLDER]" 1
 good_env; rm "$LEGAL/public/impressum.html"; case_ "public: page missing fails the marker check" "legal pages hold no [PLACEHOLDER]" 3

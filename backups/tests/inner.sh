@@ -28,7 +28,7 @@ case "\$1" in
       *) echo '[{}]' ;;
     esac ;;
   image) echo sha256:$(printf 'b%.0s' {1..64}) ;;
-  volume) echo /tmp/caddyvol ;;
+  volume) case "\${*: -1}" in *media*) [ -d /tmp/mediavol ] && echo /tmp/mediavol || exit 1 ;; *) echo /tmp/caddyvol ;; esac ;;
   exec) shift; [ "\$1" != -i ] || shift; shift; exec "\$@" ;;
   *) exit 1 ;;
 esac
@@ -183,6 +183,26 @@ t "seven days are kept" test "$(cd $SPOOL && ls bc-backup-*.tar.age | cut -c11-1
 no "the oldest is gone" test -e $SPOOL/bc-backup-20250101T040000Z.tar.age
 rm -f $SPOOL/bc-backup-2025*
 
+# ---------- uploaded files ----------
+newest_is() { local a; a="$(cd $SPOOL && ls bc-backup-*.tar.age | tail -n 1)"; rm -rf /tmp/m; mkdir /tmp/m; age -d -i /tmp/work.key "$SPOOL/$a" | tar -C /tmp/m -xf -; grep -qx "$1" /tmp/m/MANIFEST; }
+t "no upload volume: recorded as such" newest_is media_files=no-volume
+mkdir -p /tmp/mediavol/sub; echo picture >/tmp/mediavol/photo.jpg; echo cv >"/tmp/mediavol/sub/my cv.pdf"; sleep 1
+t "with an upload volume the backup succeeds" backup
+t "both uploads are counted" newest_is media_files=2
+t "uploads are in the archive, byte for byte" bash -c 'mkdir /tmp/mm && tar -C /tmp/mm -xf /tmp/m/files/media.tar && diff -r /tmp/mm /tmp/mediavol'
+mv /tmp/mediavol /tmp/mediavol.away
+git -C $PDIR replace -d "$SHA" >/dev/null 2>&1
+if [ -z "${TEST_PORTFOLIO_SHA:-}" ]; then
+  printf 'volumes:\n  portfolio_media:\n' >$PDIR/compose.yml; git -C $PDIR add compose.yml; git -C $PDIR commit -qm media
+  git -C $PDIR rev-parse HEAD >$PDIR/state/current
+  before="$(snapshot)"
+  broken "declared upload volume missing" "portfolio_media"
+  echo "$SHA" >$PDIR/state/current
+fi
+mv /tmp/mediavol.away /tmp/mediavol; sleep 1
+t "and good again once the volume is back" backup
+sleep 1
+
 # ---------- real sshd: what backup-pull can and cannot do ----------
 mkdir -p /run/sshd; ssh-keygen -A >/dev/null
 cp /srv/infra/server/sshd-hardening.conf /etc/ssh/sshd_config.d/10-hardening.conf
@@ -296,6 +316,11 @@ catches "a removed unit (still fails, not deferred)" "backup timer matches" rm /
 
 # Hand a fresh archive to the restore test.
 if [ -d /out ]; then
+  # An admin account: once without its key in .env (must be caught), once with it.
+  q "CREATE TABLE admin_user(id int primary key, email text); INSERT INTO admin_user VALUES (1,'a@example.test'); ALTER TABLE admin_user OWNER TO portfolio_app"
+  sleep 1; rm -f $SPOOL/bc-backup-*; backup >/dev/null
+  mkdir /out/nokey; cp $SPOOL/bc-backup-*.tar.age $SPOOL/bc-backup-*.sha256 /out/nokey/; chmod 755 /out/nokey; chmod 644 /out/nokey/*
+  printf 'ADMIN_SECRET_KEY=%s\n' "$(printf 'e%.0s' {1..64})" >>$PDIR/.env
   sleep 1; rm -f $SPOOL/bc-backup-*; backup >/dev/null
   cp $SPOOL/bc-backup-*.tar.age $SPOOL/bc-backup-*.sha256 /tmp/work.key /tmp/recovery.key /tmp/other.key /out/
   chmod 644 /out/*

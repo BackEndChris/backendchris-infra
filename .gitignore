@@ -11,3 +11,5 @@ Thumbs.db
 # Real legal details never enter Git
 identity.env
 legal-test.*/
+# Settings copies kept by server/go-public.sh while it runs
+.env.go.*/

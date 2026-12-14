@@ -111,6 +111,12 @@ sql portfolio_db <"$T/fp.sql" | tr -d '\r' >"$T/fp.txt"
 is "tables, row counts and content hashes equal the server's" bash -c '[ -s "$1" ] && diff <(tr -d "\r" <"$1") "$2"' _ "$T/a/FINGERPRINT" "$T/fp.txt"
 echo "      $(grep -c . "$T/fp.txt") tables, $(awk -F'|' '{r+=$2} END {print r+0}' "$T/fp.txt") rows"
 
+# The one-time codes are derived from a key in the .env: without it the restored login is useless.
+if [ "$(echo "SELECT to_regclass('public.admin_user') IS NOT NULL;" | sql portfolio_db | tr -d '\r')" = t ] &&
+   [ "$(echo "SELECT count(*) FROM public.admin_user;" | sql portfolio_db | tr -d '\r')" != 0 ]; then
+  is "the admin account has its ADMIN_SECRET_KEY in the backup" grep -qE '^ADMIN_SECRET_KEY=.{32,}' "$F/portfolio.env"
+fi
+
 sha="$(m portfolio_current)"
 if [ -z "$app_image" ] && [ -n "$app_repo" ]; then
   app_image="bc-restore-app:${sha:0:12}"
@@ -135,6 +141,14 @@ is "portfolio .env has its required settings" bash -c 'for k in SITE_URL POSTGRE
 is "caddy .env has its required settings" bash -c 'for k in DOMAIN ACME_EMAIL; do grep -qE "^$k=.+" "$1" || exit 1; done' _ "$F/caddy.env"
 is "release pointer equals the manifest" test "$(tr -d '\r\n' <"$F/state/current")" = "$sha"
 is "certificate storage unpacks" tar -C "$T/certs" -xf "$F/caddy_data.tar"
+if [ -f "$F/media.tar" ]; then
+  mkdir "$T/media"
+  is "uploaded files unpack and match their hashes ($(m media_files) files)" bash -c \
+    'tar -C "$1" -xf "$2/media.tar" && [ "$(cd "$1" && find . -type f | wc -l)" = "$(grep -c . "$2/media.sha256")" ] &&
+     { [ ! -s "$2/media.sha256" ] || (cd "$1" && sha256sum --quiet -c "$2/media.sha256"); }' _ "$T/media" "$F"
+else
+  echo "      (no upload volume when this backup was made)"
+fi
 want="$(m caddy_root_sha256)"
 if [ -n "$want" ]; then
   root="$T/certs/caddy/pki/authorities/local"

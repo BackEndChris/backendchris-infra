@@ -48,7 +48,8 @@ echo "== validate"
 t "caddy validate passes"                docker compose run --rm caddy caddy validate --config /etc/caddy/Caddyfile
 
 echo "== start and health"
-docker compose up -d >/dev/null 2>&1
+# Say why if it cannot even start: every later check would fail without a reason.
+up_log="$(docker compose up -d 2>&1)" || printf '%s\n' "$up_log" | tail -n 8 | sed 's/^/      /'
 t "caddy container becomes healthy (busybox wget -> admin API)" wait_healthy
 t "caddy has reserved address 172.30.0.2" test "$(ip_of caddy-caddy-1)" = 172.30.0.2
 t "memory limit 256M applied"            test "$(docker inspect -f '{{.HostConfig.Memory}}' caddy-caddy-1)" = 268435456
@@ -193,6 +194,68 @@ t "stranger gets nothing from it"        silent https://qual.test/
 t "legal pages still come from Caddy"    bash -c "grep -q PRIVATE-TEST <<<\"\$1\"" _ "$(from $OWNER https://qual.test/datenschutz)"
 docker rm -f bc-portfolio >/dev/null 2>&1
 
+echo "== public mode: placeholder, preview, launch"
+# app.localhost gets Caddy's own certificate, so nothing contacts Let's Encrypt.
+pub() { mode "$@"; sed -i 's/^DOMAIN=.*/DOMAIN=app.localhost/' .env; docker compose up -d --force-recreate >/dev/null 2>&1; sleep 5; }
+get() { local ip="$1"; shift; docker run --rm --network web --ip "$ip" --entrypoint curl nginx:alpine \
+  -sk --max-time 10 --resolve app.localhost:443:172.30.0.2 "$@"; }
+# A stand-in app that shows what reaches it and sets a cookie as the admin login does.
+cat >"$LEGAL/app.Caddyfile" <<'STUB'
+{
+	admin off
+	auto_https off
+}
+:8000 {
+	header Set-Cookie "__Secure-admin_session=abc; Path=/admin; Secure; HttpOnly; SameSite=Strict"
+	header Cache-Control no-store
+	respond "portfolio-stub|origin={http.request.header.Origin}|fetch={http.request.header.Sec-Fetch-Site}|cookie={http.request.header.Cookie}|xff={http.request.header.X-Forwarded-For}|host={http.request.host}"
+}
+STUB
+chmod 644 "$LEGAL/app.Caddyfile"
+docker run -d --rm --name bc-portfolio --network web --network-alias portfolio-app -v "$PWD/${LEGAL#./}/app.Caddyfile:/app.Caddyfile:ro" \
+  "$PIN" caddy run --config /app.Caddyfile --adapter caddyfile >/dev/null
+closed() { ! get "$STRANGER" -f -o /dev/null https://app.localhost/; }
+has() { grep -q "$2" <<<"$(get "$1" https://app.localhost$3)"; }
+pub SITE_MODE=public FRONT=preview OWNER_IP=$OWNER
+t "preview: a visitor gets the placeholder"        has $STRANGER 'Nothing to see here yet' /
+t "preview: a visitor cannot reach the app"        bash -c '! grep -q portfolio-stub <<<"$1"' _ "$(get $STRANGER https://app.localhost/admin)"
+t "preview: the owner reaches the app"             has $OWNER portfolio-stub /admin
+t "preview: a forged X-Forwarded-For does not"     bash -c '! grep -q portfolio-stub <<<"$1"' _ "$(get $STRANGER -H "X-Forwarded-For: $OWNER" https://app.localhost/)"
+t "preview: legal pages for everyone"              has $STRANGER Testvalue /impressum
+pub SITE_MODE=public FRONT=portfolio
+t "launch without PUBLIC_APP serves nothing"       closed
+pub SITE_MODE=public FRONT=portfolio PUBLIC_APP=yes ADMIN_ACCESS=public
+t "launch with the placeholder notice serves nothing" closed
+render --app
+pub SITE_MODE=public FRONT=portfolio PUBLIC_APP=yes
+t "launch with owner-only /admin needs OWNER_IP"   closed
+pub SITE_MODE=public FRONT=portfolio PUBLIC_APP=yes ADMIN_ACCESS=everyone OWNER_IP=$OWNER
+t "launch with a misspelled ADMIN_ACCESS serves nothing" closed
+pub SITE_MODE=public FRONT=portfolio PUBLIC_APP=yes OWNER_IP=$OWNER
+t "launch: a visitor reaches the app"              has $STRANGER portfolio-stub /
+status() { local ip="$1" path="$2"; shift 2; get "$ip" --path-as-is -o /dev/null -w '%{http_code}' "$@" "https://app.localhost$path"; }
+for p in /admin /admin/login /ADMIN/login /%61dmin/login //admin/login /x/../admin/login; do
+  t "owner-only: a visitor gets 404 for $p"        test "$(status $STRANGER "$p")" = 404
+done
+t "owner-only: a visitor cannot post a login"      test "$(status $STRANGER /admin/login -d a=b)" = 404
+t "owner-only: a forged X-Forwarded-For does not help" test "$(status $STRANGER /admin -H "X-Forwarded-For: $OWNER")" = 404
+t "owner-only: the owner reaches /admin"           has $OWNER portfolio-stub /admin/login
+seen="$(get $OWNER -D - -H 'Origin: https://app.localhost' -H 'Sec-Fetch-Site: same-origin' -H 'Cookie: __Secure-admin_session=xyz' \
+  -H "X-Forwarded-For: 203.0.113.200" https://app.localhost/admin)"
+for want in 'origin=https://app.localhost' 'fetch=same-origin' 'cookie=__Secure-admin_session=xyz' "xff=$OWNER|" 'host=app.localhost'; do
+  t "the app receives $want"                       grep -qF "$want" <<<"$seen"
+done
+t "the session cookie arrives unchanged"           grep -qiF 'set-cookie: __Secure-admin_session=abc; Path=/admin; Secure; HttpOnly; SameSite=Strict' <<<"$seen"
+t "the app's no-store is kept"                     grep -qi '^cache-control: no-store' <<<"$seen"
+t "security headers appear once"                   test "$(grep -ci '^x-frame-options:' <<<"$seen")" = 1
+pub SITE_MODE=public FRONT=portfolio PUBLIC_APP=yes ADMIN_ACCESS=public
+t "open admin: a visitor reaches the login"        has $STRANGER portfolio-stub /admin/login
+t "launch: legal pages still come from Caddy"      has $STRANGER Testvalue /datenschutz
+big="$(docker run --rm --network web --entrypoint sh nginx:alpine -c 'head -c 11000000 /dev/zero | curl -sk --resolve app.localhost:443:172.30.0.2 --data-binary @- -o /dev/null -w "%{http_code}" https://app.localhost/admin')"
+t "launch: an 11 MB upload is refused"             test "$big" = 413
+render
+docker rm -f bc-portfolio >/dev/null 2>&1
+
 echo "== fail closed: bad settings serve nothing"
 # refused <description> <.env lines...>
 refused() { local d="$1"; shift; mode "$@"
@@ -205,11 +268,12 @@ refused "misspelled SITE_MODE"           SITE_MODE=pubic OWNER_IP=$OWNER
 echo PRIVATE-TEST >>"$LEGAL/public/impressum.html"
 refused "public with fictional pages"    SITE_MODE=public
 render
+refused "preview without OWNER_IP"       SITE_MODE=public FRONT=preview
+refused "unknown public FRONT"           SITE_MODE=public FRONT=other
 refused "misspelled LEGAL_PAGES"         SITE_MODE=private OWNER_IP=$OWNER LEGAL_PAGES=reel
 mode SITE_MODE=private OWNER_IP=$OWNER LEGAL_PAGES=real
 t "owner can preview the real pages privately" bash -c "grep -q Testvalue <<<\"\$1\"" _ "$(from $OWNER https://qual.test/impressum)"
 t "a stranger cannot"                          silent https://qual.test/impressum
-refused "public Portfolio does not exist" SITE_MODE=public FRONT=portfolio
 refused "unknown FRONT"                  SITE_MODE=private OWNER_IP=$OWNER FRONT=other
 mode OWNER_IP=$OWNER
 t "no SITE_MODE means private: stranger gets nothing" silent https://qual.test/

@@ -59,6 +59,18 @@ t "and no real value reaches the test page"       bash -c "! grep -q Beispiel '$
 t "and the details file is untouched"             cmp -s "$WORK/identity" "$B/identity.env"
 bad_option() { LEGAL_BASE="$B" bash "$RENDER" --private; }
 t "unknown option is refused"                     exit_is 1 bad_option
+# The two versions of the privacy notice.
+page() { grep -qF "$1" "$B/public/datenschutz.html"; }
+t "the default notice is for the placeholder"     page 'content="placeholder"'
+t "it says there is no access log"                page 'Zugriffsprotokoll wird nicht'
+t "it has no admin text"                          bash -c "! grep -qE 'Anmeldung|content=\"app\"' '$B/public/datenschutz.html'"
+run_app() { LEGAL_BASE="$B" bash "$RENDER" --app; }
+t "the app version renders"                       run_app
+t "it is marked as the app version"               page 'content="app"'
+t "it describes the request log"                  page 'protokolliert zu jeder Anfrage'
+t "it describes the admin cookie"                 page 'Sitzungs-Cookie'
+t "it does not deny the access log"               bash -c "! grep -qE 'Zugriffsprotokoll wird nicht|keine Cookies, nutzt|access log' '$B/public/datenschutz.html'"
+t "neither version keeps block markers"           bash -c "! grep -qE '<!--/?(APP|NOAPP)-->' '$B'/public/*.html '$B'/private-test/*.html"
 # The templates in Git must hold placeholders only.
 t "templates take name and address from placeholders" grep -qF '<p>{{NAME}}<br>{{STREET}}<br>{{POSTCODE_CITY}}<br>{{COUNTRY}}</p>' "$HERE/../../legal/impressum.html.template"
 t "the example file holds no values"              bash -c "! grep -qE '^[A-Z_]+=.' '$HERE/../../legal/identity.env.example'"

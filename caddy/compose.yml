@@ -31,16 +31,30 @@ services:
       - |
         stop() { echo "$$*" >&2; exit 1; }
         dir=/srv/legal
+        one_address() { echo "$${OWNER_IP-}" | grep -qE '^([0-9]{1,3}\.){3}[0-9]{1,3}$$' && [ "$$OWNER_IP" != 0.0.0.0 ]; }
         case "$${SITE_MODE-private}" in
           private)
-            echo "$${OWNER_IP-}" | grep -qE '^([0-9]{1,3}\.){3}[0-9]{1,3}$$' && [ "$$OWNER_IP" != 0.0.0.0 ] ||
-              stop "private mode needs OWNER_IP: one IPv4 address"
+            one_address || stop "private mode needs OWNER_IP: one IPv4 address"
             case "$${LEGAL_PAGES-test}" in
               test) dir=/srv/legal-test ;;
               real) ;;
               *) stop "LEGAL_PAGES must be test or real" ;;
             esac ;;
-          public) ;;
+          public)
+            case "$${FRONT-placeholder}" in
+              placeholder) ;;
+              preview) one_address || stop "preview needs OWNER_IP: one IPv4 address" ;;
+              portfolio)
+                [ "$${PUBLIC_APP-}" = yes ] || stop "opening the Portfolio to everyone needs PUBLIC_APP=yes"
+                grep -q 'name="bc-notice" content="app"' /srv/legal/datenschutz.html ||
+                  stop "the privacy notice does not describe the app (render-legal.sh --app)"
+                case "$${ADMIN_ACCESS-owner}" in
+                  owner) one_address || stop "owner-only /admin needs OWNER_IP (or set ADMIN_ACCESS=public)" ;;
+                  public) ;;
+                  *) stop "ADMIN_ACCESS must be owner or public" ;;
+                esac ;;
+              *) stop "FRONT must be placeholder, preview or portfolio in public mode" ;;
+            esac ;;
           *) stop "SITE_MODE must be private or public" ;;
         esac
         for page in impressum datenschutz; do

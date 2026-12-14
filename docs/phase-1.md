@@ -321,8 +321,8 @@ Recommendation for launch: B2 with object lock, the PC pull kept as a second cop
 - **Baseline before the reboot (22:45 UTC):** boot `bf732b0e…`, pins `458c581` / `78c0a84`, timer enabled with next run 2026-12-14 03:00 UTC, listeners 22/80/443, newest archive `20261213T223610Z` on server and PC, task result 0.
 - **First automatic backup (2026-12-14 03:00:01 UTC):** result ok, pulled to the PC (night 1 of 3).
 - **Logon trigger:** sign-in 2026-12-13 23:48 local, pull two seconds later. **Missed run:** the PC was asleep at 10:00 on 2026-12-14, woke 10:54 (Windows event), the task ran 10:57 with result 0 and fetched the night's archive.
-- **After the owner's reboot:** backup timer fired and `backup-pull` works, other commands still refused. The rest (boot ID, services, ports, pins) is **not yet verified**: `deploy` key not reloaded.
-- **Open:** that reboot check, two more nights, final `verify.sh`, closure.
+- **Reboot persistence, checked 2026-12-14:** new boot ID `0045ea98-2cd0-4b17-ae85-c5a20430adc5` (up since 2026-12-13 22:47:33 UTC); pins `458c581` and `78c0a84` unchanged; docker, ssh and the backup timer active and enabled; Caddy and the app started again; TCP listeners 22, 80, 443 only (plus local DNS); Docker refused to `deploy`; no plaintext folder left; no reboot flag, no pending security updates. **Not checked:** HTTPS from the owner's address (it changed again; the firewall was not updated) and UDP listeners.
+- **Open:** two more nights, final `verify.sh`, closure.
 
 **Open before launch:** post-quantum recipients would need a newer `age` or its plugin on the server, script changes and new tests. Not part of P1-C.
 

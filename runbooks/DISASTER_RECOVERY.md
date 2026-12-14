@@ -44,7 +44,9 @@ mkdir ~/bc-recover && age -d -i <key file> <archive> | tar -C ~/bc-recover -xf -
 3. Start Caddy (`server/SETUP.md` step 10, or `server/qualify-private.sh`).
 4. Clone Portfolio to `/srv/portfolio` as root at `portfolio_current`; copy `portfolio.env` to `.env` (mode 600).
 5. `sudo -H scripts/build_image.sh <portfolio_current>`, then `sudo -H scripts/deploy.sh <portfolio_current> --init`.
-6. `sudo -H scripts/deploy.sh --restore /root/recover/portfolio_db.dump`. Confirm the pages, then drop the `portfolio_db_replaced_*` database (`ROLLBACK.md`).
+6. Uploaded pictures, if `files/media.tar` is there: after the first deploy has created the volume,
+   `sudo tar -C "$(sudo docker volume inspect -f '{{.Mountpoint}}' portfolio_media)" -xpf /root/recover/media.tar`. Check the pictures on the site. `ADMIN_SECRET_KEY` comes back with `portfolio.env`; without the same key the admin account must be set up again.
+7. `sudo -H scripts/deploy.sh --restore /root/recover/portfolio_db.dump`. Confirm the pages, then drop the `portfolio_db_replaced_*` database (`ROLLBACK.md`).
 7. The previous release for rollback, if wanted: build it too and write its SHA to `state/previous`.
 
 ## 5. Close up

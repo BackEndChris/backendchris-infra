@@ -52,6 +52,7 @@ app=()
 cat "$W/full.log"
 t "full restore check passes" test $rc = 0
 t "database fingerprint matched" grep -q '^PASS  tables, row counts and content hashes' "$W/full.log"
+t "uploaded files restored and matched" grep -q '^PASS  uploaded files unpack and match their hashes (2 files)' "$W/full.log"
 t "certificates matched" grep -q '^PASS  root certificate fingerprint' "$W/full.log"
 t "replacement server is never claimed" grep -q '^NOT PERFORMED' "$W/full.log"
 if [ -n "${APP_REPO:-}" ]; then
@@ -59,6 +60,9 @@ if [ -n "${APP_REPO:-}" ]; then
 else
   t "without the app, that check is not claimed" grep -q '^NOT CHECKED  the app' "$W/full.log"
 fi
+t "the admin key is found with the account" grep -q '^PASS  the admin account has its ADMIN_SECRET_KEY' "$W/full.log"
+"${V[@]}" --key "$W/out/work.key" "$W"/out/nokey/*.tar.age >"$W/nokey.log" 2>&1
+t "an account without its key is reported as a failure" grep -q '^FAIL  the admin account has its ADMIN_SECRET_KEY' "$W/nokey.log"
 "${V[@]}" --key "$W/out/recovery.key" --decrypt-only "$A" >"$W/rec.log" 2>&1
 t "the recovery key alone decrypts and the hashes match" grep -q 'All checks passed' "$W/rec.log"
 t "decrypt-only claims no restore" grep -q 'were NOT restored' "$W/rec.log"

@@ -23,6 +23,10 @@ jobs:
         run: bash server/tests/test_render_legal.sh
       - name: qualify-private.sh tests (stubbed)
         run: bash server/tests/test_qualify_private.sh
+      - name: go-public.sh tests (stubbed)
+        run: bash server/tests/test_go_public.sh
+      - name: admin-secret.sh tests
+        run: bash server/tests/test_admin_secret.sh
       - name: portfolio-qualify.sh tests (stubbed)
         run: bash server/tests/test_portfolio_qualify.sh
       - name: owner-route-check.sh tests (local fake origin, throwaway CA)

@@ -1,9 +1,9 @@
 # Roadmap
 
-## Accelerated path to the first public release (proposed 2026-12-14, awaiting approval)
-The owner needs an earlier release (job search). Portfolio development runs in parallel. Nothing below is approved for live execution; each public step still needs its own approval, and nothing is bought.
+## Accelerated path to the first public release (approved 2026-12-14, `decisions/0009`)
+The owner needs an earlier release (job search). Portfolio development runs in parallel. R1 is approved; each public step still needs its own approval, and nothing is bought.
 
-**Proposed scope of the first release:** the Portfolio with its admin panel. CV requests, the project APIs and demos follow later (hidden until then). This amends the PRD: its roadmap launches after all six phases, and FR6 names both databases and three hostnames.
+**Scope of the first release:** the Portfolio with its admin panel. CV requests, the project APIs and demos follow later (hidden until then). This amends the PRD: its roadmap launches after all six phases, and FR6 names both databases and three hostnames.
 
 ### Stages
 | Stage | Infra work | Owner | Needs |
@@ -11,7 +11,7 @@ The owner needs an earlier release (job search). Portfolio development runs in p
 | R0 now | Finish P1-C (two more nights) | reload key for the reboot check | nothing else waits for it |
 | R1 prepare, in parallel with Portfolio | public-activation and rollback script with tests; privacy notice matching the real logging (ADR 0008); Caddy setting "public placeholder, owner's address sees the Portfolio"; public checks in `verify.sh` | legal details and decision | review |
 | R2 public placeholder | firewall 80/443 opened to all, DNS A records (DNS only), real legal pages, Let's Encrypt, outside checks, uptime monitor | console, DNS, monitor sign-up, sudo | approval to go public |
-| R3 qualify the release | full drill on the admin release, rollback onto the newer schema, media volume added to backups and restore check, short load check | sudo, restore check | Portfolio release |
+| R3 qualify the release | one consolidated run on the launch candidate (`runbooks/LAUNCH_QUALIFICATION.md`): deploy, rollback, database and media restore, admin login, short load check | sudo, restore check | Portfolio release |
 | R4 content | owner-only access to the live app over public HTTPS | enter content through the admin panel | R3 |
 | R5 release | `app.release` exits 0, route opened to everyone, outside checks | approve | R4 |
 
@@ -40,6 +40,10 @@ R1 entirely; P1-C's observation; legal details; monitor sign-up; R2 after approv
 | Post-quantum backup keys, `fail2ban`, dead-man switch, image registry and CI deploys, IPv6, automatic reboots | low for this site; updates needing a reboot are done by hand |
 
 The journal retention observation is due 2026-12-26. Retention is configured and checked by `verify.sh`; if launch is earlier, confirm it then.
+
+### R1 local verification (2026-12-14)
+Script suites: verify 86, render-legal 37, go-public 88, admin-secret 11, qualify-private 79, portfolio-qualify 204, install-docker 28, owner-route 43, run-pull 8; backups 146 and restore 14; Compose config and Caddyfile validation; secret scan. All without failures.
+**Caddy runtime:** 105/105 and later 125/125, but two earlier runs failed their first section (49 failures: Caddy never started). The test hid Docker's error then, and the cause is **not known**; it now prints it. CI has not run R1. **Nothing in R1 has run on the server.**
 
 ## Original order (revised 2026-12-11)
 Approved change: qualify the server privately **before** public activation. Nothing else in the architecture changes. Each live step still needs its own approval.

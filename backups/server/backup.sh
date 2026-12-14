@@ -9,7 +9,7 @@
 # Exit code 0 only if a new archive was published. The result is also written to <spool>/status.
 #
 # Overrides for tests: BK_INFRA_DIR, BK_PORTFOLIO_DIR, BK_LEGAL_DIR, BK_SPOOL, BK_WORK, BK_RECIPIENTS,
-# BK_DB, BK_APP, BK_CADDY, BK_VOLUME, BK_GROUP, BK_MIN_FREE_MB, BK_LOCK_WAIT, BK_KEEP_DAYS.
+# BK_DB, BK_APP, BK_CADDY, BK_VOLUME, BK_MEDIA_VOLUME, BK_GROUP, BK_MIN_FREE_MB, BK_LOCK_WAIT, BK_KEEP_DAYS.
 set -uo pipefail
 umask 077
 
@@ -25,6 +25,7 @@ DB="${BK_DB:-portfolio-portfolio-db-1}"
 APP="${BK_APP:-portfolio-app}"
 CADDY="${BK_CADDY:-caddy-caddy-1}"
 VOLUME="${BK_VOLUME:-caddy_data}"
+MEDIA_VOLUME="${BK_MEDIA_VOLUME:-portfolio_media}"
 GROUP="${BK_GROUP:-backup-pull}"
 MIN_FREE_MB="${BK_MIN_FREE_MB:-2048}"
 WARN_BYTES=$((500 * 1024 * 1024))
@@ -140,8 +141,23 @@ certs="$(docker volume inspect -f '{{.Mountpoint}}' "$VOLUME" 2>/dev/null)" && [
 tar -C "$certs" -cf "$A/files/caddy_data.tar" . || die "cannot archive the certificate storage"
 tar -tf "$A/files/caddy_data.tar" >/dev/null || die "the certificate archive is not readable"
 
-# ---------- manifest: exact identifiers for a rebuild ----------
 current="$(tr -d '\r\n' <"$PDIR/state/current")"
+
+# ---------- uploaded files ----------
+# Taken after the database dump: a file is stored before the row that names it.
+# Without the volume there is nothing to save, unless the released app declares it.
+media=""
+if media="$(docker volume inspect -f '{{.Mountpoint}}' "$MEDIA_VOLUME" 2>/dev/null)" && [ -n "$media" ]; then
+  [ -d "$media" ] || die "cannot read the $MEDIA_VOLUME volume"
+  (cd "$media" && find . -type f -print0 | sort -z | xargs -0r sha256sum) >"$A/files/media.sha256" || die "cannot hash the uploaded files"
+  tar -C "$media" -cf "$A/files/media.tar" . || die "cannot archive the uploaded files"
+  tar -tf "$A/files/media.tar" >/dev/null || die "the upload archive is not readable"
+else
+  released="$(git -c safe.directory="$PDIR" -C "$PDIR" show "$current:compose.yml" 2>/dev/null)"
+  ! grep -q "$MEDIA_VOLUME" <<<"$released" || die "the released app uses $MEDIA_VOLUME, but the volume is not there"
+fi
+
+# ---------- manifest: exact identifiers for a rebuild ----------
 previous="$(cat "$PDIR/state/previous" 2>/dev/null | tr -d '\r\n')"
 [[ "$current" =~ ^[0-9a-f]{40}$ ]] || die "state/current is not a commit SHA"
 image_ref() { docker inspect -f '{{.Config.Image}}' "$1" 2>/dev/null; }
@@ -153,6 +169,7 @@ app_image_id() { docker image inspect -f '{{.Id}}' "ghcr.io/backendchris/backend
   echo "infra_commit=$(git -c safe.directory="$INFRA_DIR" -C "$INFRA_DIR" rev-parse HEAD)"
   echo "portfolio_current=$current"
   echo "portfolio_previous=$previous"
+  if [ -f "$A/files/media.tar" ]; then echo "media_files=$(grep -c . "$A/files/media.sha256")"; else echo "media_files=no-volume"; fi
   echo "app_image=$(image_ref "$APP")"
   echo "app_image_id=$(image_id_of "$APP")"
   [ -z "$previous" ] || echo "app_previous_image_id=$(app_image_id "$previous")"

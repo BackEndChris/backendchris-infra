@@ -169,6 +169,8 @@ The `pokemon` and `routewise` A records are added in Phase 4. Raise the TTL to 3
 
 **Access mode.** `caddy/.env` starts as `SITE_MODE=private`: only `OWNER_IP` is answered, with private certificates (`docs/private-qualification.md`). The steps below are for **public** activation, which needs its own approval and `SITE_MODE=public`.
 
+Use `server/go-public.sh` (`runbooks/GO_PUBLIC.md`) for activation; it does the steps below with checks and undoes them on failure. By hand:
+
 **First, the legal pages** (`docs/privacy-placeholder.md`). Caddy will not start without them:
 
 ```bash

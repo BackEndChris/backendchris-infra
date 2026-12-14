@@ -60,8 +60,12 @@
 }
 
 # What the main site shows besides the legal pages, from FRONT (default
-# "placeholder"). There is deliberately no public portfolio variant: adding one
-# is the launch, and needs the admin panel first (PRD amendment, 2026-12-10).
+# "placeholder"):
+#   placeholder  the static page, in either mode
+#   preview      public mode only: everyone gets the placeholder, OWNER_IP gets
+#                the Portfolio (to enter content before the launch)
+#   portfolio    the Portfolio. In public mode this IS the launch: compose.yml
+#                refuses it without PUBLIC_APP=yes (server/go-public.sh).
 (front_private_placeholder) {
 	handle {
 		root * /srv/site
@@ -71,10 +75,41 @@
 (front_public_placeholder) {
 	import front_private_placeholder
 }
+(portfolio_app) {
+	# The largest upload the admin panel accepts.
+	request_body {
+		max_size 10MB
+	}
+	reverse_proxy portfolio-app:8000
+}
 (front_private_portfolio) {
 	handle {
-		reverse_proxy portfolio-app:8000
+		import portfolio_app
 	}
+}
+# Who may reach /admin once the site is public, from ADMIN_ACCESS: "owner"
+# (default) answers 404 to everyone but OWNER_IP; "public" leaves it to the
+# app's own login. The app's two-factor login applies either way.
+(admin_owner) {
+	@admin_stranger {
+		path /admin*
+		not remote_ip {$OWNER_IP:127.0.0.1}
+	}
+	respond @admin_stranger 404
+}
+(admin_public) {
+	vars admin public
+}
+(front_public_portfolio) {
+	import admin_{$ADMIN_ACCESS:owner}
+	import front_private_portfolio
+}
+(front_public_preview) {
+	@owner remote_ip {$OWNER_IP:127.0.0.1}
+	handle @owner {
+		import portfolio_app
+	}
+	import front_private_placeholder
 }
 
 # Main site.

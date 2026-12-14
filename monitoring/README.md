@@ -10,6 +10,8 @@ An outside service checks the site every few minutes and emails you when it stop
 | `https://pokemon.backendchris.dev/health` | HTTPS | 5 min | Your email _(Phase 4)_ |
 | `https://routewise.backendchris.dev/health` | HTTPS | 5 min | Your email _(Phase 4)_ |
 
+For the first release only the portfolio rows apply. After launch add `https://backendchris.dev/ready` as a second monitor, so a failed database is noticed; with only the placeholder, the first row is enough. Until certificate warnings are confirmed to work in the chosen plan, run `server/check-cert.sh` monthly.
+
 Service: a free uptime-monitoring plan, for example UptimeRobot (account sign-up needs your approval). The service also warns before the certificate expires, which catches a broken auto-renewal.
 
 ## Later phases

@@ -67,6 +67,10 @@ check "daily unattended upgrades configured" bash -c \
 check "timezone is UTC" bash -c \
   'tz="$(timedatectl show -p Timezone --value)" || exit 1; [ "$tz" = "Etc/UTC" ] || [ "$tz" = "UTC" ]'
 
+# One-time codes for the admin login allow 30 seconds of drift.
+check "clock is synchronised (NTP)" bash -c \
+  's="$(timedatectl show -p NTPSynchronized --value)" || exit 1; [ "$s" = yes ]'
+
 echo "== Docker"
 check "docker running"                systemctl is-active docker
 # Each installed file must be exactly the one in the repo (docs/decisions/0006).
@@ -152,6 +156,11 @@ if [ "$MODE" = private ]; then
     grep -qE "^([0-9]{1,3}\.){3}[0-9]{1,3}$" <<<"$ip" && [ "$ip" != 0.0.0.0 ]'
 else
   check "caddy is in public mode" grep -qx 'SITE_MODE=public' <<<"$CADDY_ENV"
+  # A running container keeps the pages it can read, whatever it was started with.
+  check "privacy notice describes the app if the app is public" bash -c '
+    [ -n "$CADDY_ENV" ] || exit 1
+    grep -qx FRONT=portfolio <<<"$CADDY_ENV" || exit 0
+    grep -q "name=\"bc-notice\" content=\"app\"" "$1"' _ "$LEGAL_BASE/public/datenschutz.html"
 fi
 
 echo "== Secrets"
@@ -212,12 +221,13 @@ fi
 echo "== DNS"
 if ! command -v dig >/dev/null 2>&1; then
   fail "dig not installed (sudo apt install -y bind9-dnsutils)"
-elif [ "$MODE" = private ]; then
+elif [ "$MODE" = private ] && [ ! -e "$LEGAL_BASE/published" ]; then
   check "no public A or AAAA record for $DOMAIN or www.$DOMAIN" bash -c \
     "for n in '$DOMAIN' 'www.$DOMAIN'; do for t in A AAAA; do r=\"\$(dig +short \$t \$n)\" || exit 1; [ -z \"\$r\" ] || exit 1; done; done"
 else
   # No AAAA record until IPv6 client identification has been verified
   # (docs/decisions/0004, amendment).
+  # Also private mode after a public stage (server/go-public.sh): the records stay.
   check "an A record exists for $DOMAIN" bash -c \
     "a=\"\$(dig +short A '$DOMAIN')\" || exit 1; [ -n \"\$a\" ]"
   check "no AAAA record for $DOMAIN or www.$DOMAIN (IPv4-only v1)" bash -c \

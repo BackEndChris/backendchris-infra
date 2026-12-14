@@ -12,6 +12,10 @@
 # writes pages with fictional values marked PRIVATE-TEST to a separate folder,
 # /srv/legal/private-test. Public mode never reads that folder, and the real
 # pages are left as they are.
+#
+# The privacy notice has two versions. Without options it describes the
+# placeholder site; --app describes the Portfolio with its request log and admin
+# login, and is required before the app is public. Both options may be combined.
 # Personal details never enter Git. This script never prints them.
 # LEGAL_BASE (default /srv/legal) is for tests.
 set -euo pipefail
@@ -26,12 +30,14 @@ KEYS=(NAME STREET POSTCODE_CITY COUNTRY EMAIL MAIL_PROVIDER AUTHORITY_NAME AUTHO
 PAGES=(impressum datenschutz)
 
 die() { echo "STOP: $*" >&2; exit 1; }
-TEST=0
-case "${1:-}" in
-  "") ;;
-  --private-test) TEST=1 ;;
-  *) die "unknown option $1" ;;
-esac
+TEST=0 DROP=APP KEEP=NOAPP
+for arg in "$@"; do
+  case "$arg" in
+    --private-test) TEST=1 ;;
+    --app) DROP=NOAPP KEEP=APP ;;
+    *) die "unknown option $arg" ;;
+  esac
+done
 
 OUT="$BASE/public"
 [ "$TEST" = 0 ] || OUT="$BASE/private-test"
@@ -67,7 +73,9 @@ done
 work="$(mktemp -d "$BASE/.render.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 for page in "${PAGES[@]}"; do
-  html="$(cat "$TEMPLATES/$page.html.template")"
+  # Drop the other version's blocks, then the marker lines of the one kept.
+  html="$(tr -d '\r' <"$TEMPLATES/$page.html.template" |
+    sed -e "/^<!--$DROP-->$/,/^<!--\/$DROP-->$/d" -e "/^<!--\/\{0,1\}$KEEP-->$/d")"
   for key in "${KEYS[@]}"; do
     html="${html//"{{$key}}"/${value[$key]}}"
   done
