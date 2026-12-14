@@ -69,7 +69,8 @@ t "the app version renders"                       run_app
 t "it is marked as the app version"               page 'content="app"'
 t "it describes the request log"                  page 'protokolliert zu jeder Anfrage'
 t "it describes the admin cookie"                 page 'Sitzungs-Cookie'
-t "it states the login-attempt retention"         page 'spätestens nach 75 Minuten'
+t "it states the login-attempt retention"         page 'spätestens nach etwa 75 Minuten'
+t "and what happens after downtime"               page 'nach der Wiederinbetriebnahme'
 t "and that backups do not hold the attempts"     page 'nicht in Datensicherungen enthalten'
 t "it does not deny the access log"               bash -c "! grep -qE 'Zugriffsprotokoll wird nicht|keine Cookies, nutzt|access log' '$B/public/datenschutz.html'"
 t "neither version keeps block markers"           bash -c "! grep -qE '<!--/?(APP|NOAPP)-->' '$B'/public/*.html '$B'/private-test/*.html"
