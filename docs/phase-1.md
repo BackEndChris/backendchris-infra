@@ -319,7 +319,10 @@ Recommendation for launch: B2 with object lock, the PC pull kept as a second cop
 - **Recovery (22:36 UTC):** good run through the real service, `verify.sh` passed (owner-reported); task run by Claude: new archive (71,994 bytes, two recipients) equal on server and PC, alert cleared, result 0. Retention pruned the same-day 22:23 archive on both sides, as designed; so **the newest archive has not itself been restore-tested**.
 - **Home address changed** (seen 22:38 UTC: web ports time out, SSH works); firewall and `OWNER_IP` to be updated before the reboot.
 - **Baseline before the reboot (22:45 UTC):** boot `bf732b0e…`, pins `458c581` / `78c0a84`, timer enabled with next run 2026-12-14 03:00 UTC, listeners 22/80/443, newest archive `20261213T223610Z` on server and PC, task result 0.
-- **Open:** failure notification, reboot and logon, three nights, missed run.
+- **First automatic backup (2026-12-14 03:00:01 UTC):** result ok, pulled to the PC (night 1 of 3).
+- **Logon trigger:** sign-in 2026-12-13 23:48 local, pull two seconds later. **Missed run:** the PC was asleep at 10:00 on 2026-12-14, woke 10:54 (Windows event), the task ran 10:57 with result 0 and fetched the night's archive.
+- **After the owner's reboot:** backup timer fired and `backup-pull` works, other commands still refused. The rest (boot ID, services, ports, pins) is **not yet verified**: `deploy` key not reloaded.
+- **Open:** that reboot check, two more nights, final `verify.sh`, closure.
 
 **Open before launch:** post-quantum recipients would need a newer `age` or its plugin on the server, script changes and new tests. Not part of P1-C.
 

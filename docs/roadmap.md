@@ -1,5 +1,47 @@
-# Roadmap (revised 2026-12-11)
+# Roadmap
 
+## Accelerated path to the first public release (proposed 2026-12-14, awaiting approval)
+The owner needs an earlier release (job search). Portfolio development runs in parallel. Nothing below is approved for live execution; each public step still needs its own approval, and nothing is bought.
+
+**Proposed scope of the first release:** the Portfolio with its admin panel. CV requests, the project APIs and demos follow later (hidden until then). This amends the PRD: its roadmap launches after all six phases, and FR6 names both databases and three hostnames.
+
+### Stages
+| Stage | Infra work | Owner | Needs |
+| --- | --- | --- | --- |
+| R0 now | Finish P1-C (two more nights) | reload key for the reboot check | nothing else waits for it |
+| R1 prepare, in parallel with Portfolio | public-activation and rollback script with tests; privacy notice matching the real logging (ADR 0008); Caddy setting "public placeholder, owner's address sees the Portfolio"; public checks in `verify.sh` | legal details and decision | review |
+| R2 public placeholder | firewall 80/443 opened to all, DNS A records (DNS only), real legal pages, Let's Encrypt, outside checks, uptime monitor | console, DNS, monitor sign-up, sudo | approval to go public |
+| R3 qualify the release | full drill on the admin release, rollback onto the newer schema, media volume added to backups and restore check, short load check | sudo, restore check | Portfolio release |
+| R4 content | owner-only access to the live app over public HTTPS | enter content through the admin panel | R3 |
+| R5 release | `app.release` exits 0, route opened to everyone, outside checks | approve | R4 |
+
+R2 before the app is ready finds DNS, certificate and legal problems early. It does publish the legal pages, so it waits for the legal decision.
+
+### Mandatory before the public Portfolio
+1. Admin panel with mandatory TOTP and content management (owner's gate, `decisions` and PRD amendment 2026-12-10).
+2. Real Impressum and privacy notice on the server, checked by the owner; data processing agreement with Hetzner.
+3. Privacy notice corrected: it says there is no access log, the app keeps one.
+4. Public Caddy route for the Portfolio (deliberately absent today).
+5. Release qualified on the server, including rollback and restore; uploads in backups.
+6. Admin routes safe to expose: app-side session, CSRF and rate limits tested; client address verified from outside.
+7. Trusted certificate, redirects and headers checked from outside; only 22, 80, 443.
+8. Uptime monitoring with alerts.
+9. No placeholder content (`python -m app.release`).
+
+### Can run alongside Portfolio development
+R1 entirely; P1-C's observation; legal details; monitor sign-up; R2 after approval.
+
+### Safely deferred until after launch
+| Item | Risk carried |
+| --- | --- |
+| Paid independent backup storage | copies exist only on the server and one PC |
+| Replacement-server rehearsal | recovery time unknown, runbook unproven |
+| Pokemon API, RouteWise, demos, CV requests | smaller first release |
+| Post-quantum backup keys, `fail2ban`, dead-man switch, image registry and CI deploys, IPv6, automatic reboots | low for this site; updates needing a reboot are done by hand |
+
+The journal retention observation is due 2026-12-26. Retention is configured and checked by `verify.sh`; if launch is earlier, confirm it then.
+
+## Original order (revised 2026-12-11)
 Approved change: qualify the server privately **before** public activation. Nothing else in the architecture changes. Each live step still needs its own approval.
 
 | Order | Work | Public? | Status |
