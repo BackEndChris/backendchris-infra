@@ -9,14 +9,46 @@ Each public stage needs the owner's approval first. Nothing here buys anything. 
 | `launch` | the Portfolio | the same |
 | `private` | nothing | private certificates, as during qualification |
 
-## Before the first public stage
-1. **Legal decision (owner).** Name and postal address appear in the Impressum and privacy notice. Check what is required, ideally with legal advice, and agree the data processing terms in the Hetzner account. Read the notice templates in `legal/`: they are a draft, not legal advice.
-2. **Details on the server:** `sudo -H bash /srv/infra/server/render-legal.sh`, fill in `/srv/legal/identity.env`, run it again.
-3. `/srv/infra` is at the approved commit, and `ACME_EMAIL` in `caddy/.env` is real.
-4. **DNS (owner, Cloudflare):** `A @` and `A www` to the server, **DNS only** (grey cloud), TTL 300, no AAAA.
-5. **Firewall (owner, Hetzner):** TCP 80, TCP 443 and UDP 443 open to any IPv4. Leave SSH as it is. Until the next step, private mode still drops everyone but the old owner address.
+## R2: what the placeholder launch needs
+State on 2026-12-14: no DNS records for the domain (none for mail either), firewall open to the owner's address only, server pinned before R1.
 
-## Switch
+| Requirement | Who |
+| --- | --- |
+| Decision on publishing name and postal address, ideally with legal advice. The templates in `legal/` are a draft | owner |
+| A contact mailbox that works, and its provider's name. The domain cannot receive mail yet: use an existing address, or set up forwarding first | owner |
+| Name and address of the data protection authority of your federal state | owner |
+| Data processing agreement accepted in the Hetzner account | owner |
+| Account with an outside uptime monitor (free plan) | owner |
+| R1 passing CI, and the approval to pin it on the server | Claude, owner |
+| Approval to go public | owner |
+
+## Steps, in order
+Steps 1 to 3 publish nothing. Server commands run in an SSH session as `deploy`.
+
+**1. Pin the reviewed commit** (private; also makes the nightly backup use it)
+```bash
+sudo -H git -C /srv/infra fetch
+sudo -H git -C /srv/infra checkout --detach <approved SHA>
+sudo -H bash /srv/infra/server/verify.sh backendchris.dev --private
+sudo systemctl start backchris-backup.service
+```
+Every line of `verify.sh` must say `PASS` or `DEFERRED`.
+
+**2. Legal details.** The first command creates the file if it is missing; fill in every line, then render again.
+```bash
+sudo -H bash /srv/infra/server/render-legal.sh
+sudo nano /srv/legal/identity.env
+sudo -H bash /srv/infra/server/render-legal.sh
+```
+Proofread what will be public: `sudo cat /srv/legal/public/impressum.html /srv/legal/public/datenschutz.html`. Do not paste them anywhere.
+
+**3. Certificate contact:** `sudo grep ^ACME_EMAIL /srv/infra/caddy/.env` must show a real address of yours, not the example.
+
+**4. DNS** (Cloudflare): `A` record `@` and `A` record `www`, both to the server's IPv4, **DNS only** (grey cloud), TTL 5 minutes. No `AAAA`. Then wait 30 minutes: resolvers remember that the name did not exist.
+
+**5. Firewall** (Hetzner, `backendchris-web`): for TCP 80, TCP 443 and UDP 443 replace your address with Any IPv4 (`0.0.0.0/0`). Leave SSH and IPv6 as they are. Visitors are still dropped by Caddy until step 6.
+
+**6. Switch.** This is the public moment: the domain appears in public certificate logs and cannot be removed from them.
 ```bash
 sudo -H bash /srv/infra/server/go-public.sh --commit <approved SHA> --stage placeholder
 ```
