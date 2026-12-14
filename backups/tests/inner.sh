@@ -324,6 +324,8 @@ if [ -d /out ]; then
   sleep 1; rm -f $SPOOL/bc-backup-*; backup >/dev/null
   cp $SPOOL/bc-backup-*.tar.age $SPOOL/bc-backup-*.sha256 /tmp/work.key /tmp/recovery.key /tmp/other.key /out/
   chmod 644 /out/*
+  # After the line above, which would take the folder's execute bit. Writable, so the host can clean up.
+  chmod 777 /out/nokey
 fi
 echo
 echo "$N checks, $F failed"
