@@ -22,6 +22,8 @@
 # Overrides for tests (server/tests/test_owner_route_check.sh):
 #   OWNER_CHECK_PORT (443), OWNER_CHECK_HTTP_PORT (80), OWNER_CHECK_CLOSED_PORTS ("8000 5432 2019"),
 #   OWNER_CHECK_CURL_OPTS
+# OWNER_CHECK_ADMIN=off: /admin must answer 404 (no account). =on: the login page must answer,
+# refuse other origins and refuse a body over 10 MB. Neither uses up a login attempt. Unset: skipped.
 set -u
 
 IP="${1:-}"; CA="${2:-}"; DOMAIN="${3:-backendchris.dev}"
@@ -107,6 +109,25 @@ check "www redirects (301) to the main domain, keeping path and query" bash -c "
 check "HTTP redirects (301) to HTTPS" bash -c "
   o=\"\$(curl -sS --max-time 15 --resolve '$DOMAIN:$HPORT:$IP' -o /dev/null -w '%{http_code} %{redirect_url}' 'http://$DOMAIN:$HPORT/')\" || exit 1
   [ \"\${o%% *}\" = 301 ] && case \"\${o#* }\" in https://$DOMAIN*) true ;; *) false ;; esac"
+
+case "${OWNER_CHECK_ADMIN:-}" in
+  off) echo "== Admin (no account yet)"
+    fetch admin /admin/login; check "/admin/login answers 404" test "$(code admin)" = 404 ;;
+  on) echo "== Admin"
+    fetch admin /admin/login
+    check "/admin/login answers 200" test "$(code admin)" = 200
+    for h in "${SEC_ALL[@]}"; do check "/admin/login has $h exactly once" has_once admin "$h"; done
+    check "the login page sets no cookie before a login" test "$(hcount admin set-cookie)" = 0
+    fetch dash /admin
+    check "/admin without a session redirects to the login" bash -c "[ \"\$(cat '$TMP/dash.code')\" = 303 ] && grep -qiE '^location: */admin/login' '$TMP/dash.h'"
+    post() { cv -o /dev/null -w '%{http_code}' "$@" "$BASE/admin/login" 2>/dev/null; }
+    check "a login posted by another site is refused (403)" test "$(post -H 'Sec-Fetch-Site: cross-site' --data 'email=x')" = 403
+    check "a login posted from another origin is refused (403)" test "$(post -H 'Origin: https://example.invalid' --data 'email=x')" = 403
+    head -c 11000000 /dev/zero | tr '\0' a >"$TMP/big"
+    check "a body over 10 MB is refused (413)" test "$(post -H 'Sec-Fetch-Site: same-origin' -H 'Content-Type: application/x-www-form-urlencoded' -H 'Expect:' --data-binary "@$TMP/big")" = 413 ;;
+  "") ;;
+  *) fail "OWNER_CHECK_ADMIN must be on or off" ;;
+esac
 
 echo "== Private access"
 check "a client without the private CA is refused by certificate verification" bash -c "

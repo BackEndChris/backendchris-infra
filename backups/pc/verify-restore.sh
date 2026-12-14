@@ -8,6 +8,9 @@
 #     --app-repo <path>   local clone of the portfolio repo: build the recorded release and ask /ready
 #     --app-image <img>   use an existing image for that check instead
 #     --folder <path>     where --latest looks (default ~/bc-backups/archives)
+#     --export <folder>   qualification only: write database dump, pictures and hashes (no .env
+#                         files) there, to restore the server from. Refused for data without the
+#                         fictional [PLACEHOLDER] marker, or if any check failed.
 #
 # The report separates four things. Only what says PASS was checked:
 #   1 archive readable   2 database restored   3 configuration recovered   4 replacement server (never here)
@@ -21,7 +24,7 @@ AGE="${AGE:-age}"
 
 die() { echo "STOP: $*" >&2; exit 1; }
 dk() { MSYS_NO_PATHCONV=1 docker "$@"; } # keep container paths as written (Git Bash)
-key="" only_decrypt=0 app_repo="" app_image="" archive="" latest=0 folder="$HOME/bc-backups/archives"
+key="" only_decrypt=0 app_repo="" app_image="" archive="" latest=0 folder="$HOME/bc-backups/archives" export_dir=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --key) key="${2:-}"; shift 2 || die "--key needs a value" ;;
@@ -30,11 +33,14 @@ while [ $# -gt 0 ]; do
     --app-image) app_image="${2:-}"; shift 2 || die "--app-image needs a value" ;;
     --folder) folder="${2:-}"; shift 2 || die "--folder needs a value" ;;
     --latest) latest=1; shift ;;
+    --export) export_dir="${2:-}"; shift 2 || die "--export needs a value" ;;
     -*) die "unknown option $1" ;;
     *) archive="$1"; shift ;;
   esac
 done
 [ -n "$key" ] || die "give --key <file> or --key -"
+[ -z "$export_dir" ] || [ "$only_decrypt" = 0 ] || die "--export needs the full check, not --decrypt-only"
+[ -z "$export_dir" ] || [ ! -e "$export_dir" ] || die "--export: $export_dir already exists"
 if [ "$latest" = 1 ]; then
   name="$(cd "$folder" && ls | grep -E "$NAME_RE" | LC_ALL=C sort | tail -n 1)" || die "no archive in $folder"
   archive="$folder/$name"
@@ -175,6 +181,22 @@ else
   echo "NOT CHECKED  certificates: the backup records no private root certificate"
 fi
 [ ! -f "$F/identity.env" ] && echo "      (no identity.env in this backup)"
+
+if [ -n "$export_dir" ]; then
+  echo "== Export for the server restore"
+  marked="$(dk exec "$DBC" pg_dump -U postgres -Fp --data-only portfolio_db | grep -c '\[PLACEHOLDER\]')"
+  if [ "$FAILS" != 0 ]; then
+    echo "NOT EXPORTED  a check failed"
+  elif [ "${marked:-0}" = 0 ] || [ ! -f "$F/media.tar" ]; then
+    no "export: only fictional data with its pictures is exported"
+  else
+    mkdir -p "$export_dir" && cp "$F/portfolio_db.dump" "$F/media.tar" "$T/a/FINGERPRINT" "$T/a/SHA256SUMS" "$export_dir/" || die "cannot write the export"
+    (cd "$export_dir" && for f in portfolio_db.dump media.tar FINGERPRINT SHA256SUMS; do
+      echo "$(sha256sum <"$f" | cut -d' ' -f1)  $f"; done >EXPORT.SHA256) || die "cannot hash the export"
+    ok "exported to $export_dir (delete it after the server restore)"
+    echo "      --sums-sha256 $(sha256sum <"$export_dir/EXPORT.SHA256" | cut -d' ' -f1)"
+  fi
+fi
 
 echo "== 4. Replacement server"
 echo "NOT PERFORMED  firewall, installation, DNS, certificates and recovery time need a real replacement server."

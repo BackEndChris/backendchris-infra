@@ -32,6 +32,18 @@
 #   measure [--seconds N]
 #       idle measurement of the running stack (default 300 s).
 #
+# Stages for a launch candidate over the running release (runbooks/LAUNCH_QUALIFICATION.md):
+#   baseline --portfolio-commit <SHA> --old-commit <SHA>
+#       read only: the recorded and running release must be --old-commit.
+#   upgrade --portfolio-commit <SHA> --old-commit <SHA>
+#       backup, admin key, build, upgrade, rollback, redeploy, route through Caddy.
+#   backup
+#       once the account and both pictures exist: run the nightly backup now.
+#   restore --files <folder> --sums-sha256 <hash>
+#       restore the server from the files verify-restore.sh --export wrote on the PC.
+#   launch-reset --yes-delete-qualification-data
+#       once, after the qualification: delete database and pictures, start from the seed.
+#
 # It never opens a port, never touches DNS, the firewall, sudo, Docker group membership
 # or SSH settings, uses fictional content only, and stops at the first failure. Results
 # (no secrets) are written to ~/p1a-results of the invoking user.
@@ -57,6 +69,8 @@ MIN_DISK_MB="${QUAL_MIN_DISK_MB:-2048}"
 MIN_MEM_MB="${QUAL_MIN_MEM_MB:-200}"
 GUARD_INTERVAL="${QUAL_GUARD_INTERVAL:-2}"
 TRUST_UID="${TRUST_UID:-0}"
+SPOOL="${BACKUP_SPOOL:-/var/backups/backendchris}"
+LEGAL_BASE="${LEGAL_BASE:-/srv/legal}"
 LEGAL_TEST_DIR="${QUAL_LEGAL_TEST_DIR:-/srv/legal/private-test}"
 REFUSE_MIN_FREE_MB=100000000 # impossible on purpose: the refused-restore step (about 100 TB)
 APP=portfolio-app
@@ -68,7 +82,7 @@ step() { echo; echo "== $*"; }
 sha_ok() { [[ "$1" =~ ^[0-9a-f]{40}$ ]]; }
 
 STAGE="${1:-}"; [ $# -eq 0 ] || shift
-INFRA_COMMIT="" NEW="" OLD="" OFF=0 SECONDS_IDLE=300 YES_FICTIONAL=0
+INFRA_COMMIT="" NEW="" OLD="" OFF=0 SECONDS_IDLE=300 YES_FICTIONAL=0 YES_DELETE=0 FILES="" SUMS="" RESTORE_WORK=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --infra-commit) INFRA_COMMIT="${2:-}"; shift 2 || die "$1 needs a value" ;;
@@ -77,17 +91,21 @@ while [ $# -gt 0 ]; do
     --seconds) SECONDS_IDLE="${2:-}"; shift 2 || die "$1 needs a value" ;;
     --off) OFF=1; shift ;;
     --yes-fictional) YES_FICTIONAL=1; shift ;;
+    --yes-delete-qualification-data) YES_DELETE=1; shift ;;
+    --files) FILES="${2:-}"; shift 2 || die "$1 needs a value" ;;
+    --sums-sha256) SUMS="${2:-}"; shift 2 || die "$1 needs a value" ;;
     *) die "unknown option $1" ;;
   esac
 done
-case "$STAGE" in provision | drill | route | check | measure | reset | visitor) ;; *) die "stage must be provision, drill, route, check, measure, reset or visitor" ;; esac
+case "$STAGE" in provision | drill | route | check | measure | reset | visitor | baseline | upgrade | backup | restore | launch-reset) ;;
+  *) die "stage must be provision, drill, route, check, measure, reset, visitor, baseline, upgrade, backup, restore or launch-reset" ;; esac
 [[ "$SECONDS_IDLE" =~ ^[0-9]+$ ]] || die "--seconds must be a number"
 [ "${QUAL_SKIP_ROOT:-0}" = 1 ] || [ "$(id -u)" = 0 ] || die "run with sudo"
 sha_ok "$INFRA_COMMIT" || die "--infra-commit must be the full 40-character SHA"
 have="$(git -C "$INFRA_DIR" rev-parse HEAD 2>/dev/null)" || die "$INFRA_DIR is not a git checkout"
 [ "$have" = "$INFRA_COMMIT" ] || die "infra checkout is at $have, not the approved $INFRA_COMMIT"
 [ -z "$(git -C "$INFRA_DIR" status --porcelain 2>/dev/null)" ] || die "infra checkout has local changes"
-case "$STAGE" in provision | drill)
+case "$STAGE" in provision | drill | baseline | upgrade)
   sha_ok "$NEW" || die "--portfolio-commit must be a full SHA"
   sha_ok "$OLD" || die "--old-commit must be a full SHA"
   [ "$NEW" != "$OLD" ] || die "the new and old commits must differ" ;;
@@ -131,7 +149,7 @@ sampler_stop() {
 leak_scan() { # delete any result file that contains one of the generated passwords
   local f v hit
   f="$PDIR/.env"; [ -f "$f" ] || return 0
-  for v in $(sed -n 's/^\(POSTGRES_PASSWORD\|APP_DB_PASSWORD\)=//p' "$f"); do
+  for v in $(sed -n 's/^\(POSTGRES_PASSWORD\|APP_DB_PASSWORD\|ADMIN_SECRET_KEY\)=//p' "$f"); do
     [ "${#v}" -ge 16 ] || continue
     for hit in $(grep -rlF -- "$v" "$RESULTS" 2>/dev/null); do
       rm -f -- "$hit"; echo "WARNING: a result file contained a password and was deleted: ${hit##*/}" >&2
@@ -139,7 +157,7 @@ leak_scan() { # delete any result file that contains one of the generated passwo
   done
   return 0
 }
-trap '[ -z "$SAMPLER" ] || sampler_stop; leak_scan' EXIT
+trap '[ -z "$SAMPLER" ] || sampler_stop; [ -z "$RESTORE_WORK" ] || rm -rf -- "${RESTORE_WORK:?}"; leak_scan' EXIT
 summary() {
   echo; echo "== Measurements ($SAMPLES)"
   awk -F, '
@@ -247,6 +265,7 @@ run_checks() {
   chk "app answers /ready with 200 from inside its container" app_ready
   chk "Caddy's legal pages are the fictional ones (PRIVATE-TEST)" legal_test_pages_fictional
   chk "the database holds the fictional seed ([PLACEHOLDER])" seed_present
+  [ ! -f "$PDIR/state/qualification" ] || { load_lib; chk "every picture the database names is intact and served" pictures_ok; }
   chk "verify.sh --private passes (SSH, Docker group, private access, DNS)" bash "$INFRA_DIR/server/verify.sh" "${domain:-backendchris.dev}" --private
   [ "$FAILS" = 0 ] || die "$FAILS check(s) failed at: $label"
 }
@@ -552,7 +571,8 @@ route() {
     if grep -qE '^FRONT=' "$envf"; then sed -i 's|^FRONT=.*|FRONT=portfolio|' "$envf"; else printf 'FRONT=portfolio\n' >>"$envf"; fi
   fi
   chmod 600 "$envf"
-  ( cd "$INFRA_DIR/caddy" && docker compose up -d ) || die "caddy did not start with the new settings"
+  # Recreated even if nothing else changed: a new Caddyfile is only read at start.
+  ( cd "$INFRA_DIR/caddy" && docker compose up -d --force-recreate ) || die "caddy did not start with the new settings"
   local h="" i cid
   cid="$(cd "$INFRA_DIR/caddy" && docker compose ps -q caddy)"
   for i in $(seq 1 120); do h="$(docker inspect -f '{{.State.Health.Status}}' "$cid" 2>/dev/null)"; [ "$h" = healthy ] && break; sleep 1; done
@@ -568,12 +588,262 @@ route() {
   echo; echo "ROUTE STAGE COMPLETE."
 }
 
+# ---------- R3: qualification of a launch candidate over the running release ----------
+# The marker says "this database is the one being qualified". Only the upgrade stage writes it
+# and launch-reset removes it, so launch-reset can never delete content entered afterwards.
+marker() { echo "$PDIR/state/qualification"; }
+marked() { sed -n "s/^$1=//p" "$(marker)" 2>/dev/null | tail -n 1; }
+image_of() { echo "ghcr.io/backendchris/backendchris-portfolio:$1"; }
+app_status() { # app_status <path>: the HTTP status the app itself answers, from inside its container
+  docker exec "$APP" python -c '
+import sys, urllib.error, urllib.request
+try:
+    print(urllib.request.urlopen("http://127.0.0.1:8000" + sys.argv[1], timeout=5).status)
+except urllib.error.HTTPError as error:
+    print(error.code)
+' "$1" 2>/dev/null | tr -d '[:space:]'
+}
+media_dir() { local d; d="$(docker volume inspect -f '{{.Mountpoint}}' portfolio_media 2>/dev/null)" && [ -d "$d" ] && echo "$d"; }
+sql() { printf '%s\n' "$FP_SETTINGS $1" | docker exec -i "$DB" psql -U postgres -d portfolio_db -qAt -v ON_ERROR_STOP=1; }
+load_lib() { [ -f "$INFRA_DIR/backups/lib.sh" ] || die "missing backups/lib.sh"; . "$INFRA_DIR/backups/lib.sh"; }
+full_fingerprint() { # every table, in the backup's own format (lib.sh)
+  local tables t line
+  tables="$(sql "$FP_TABLES")" || return 1
+  [ -n "$tables" ] || return 1
+  while IFS= read -r t; do
+    line="$(sql "$(fp_query "$t")")" || return 1
+    [ -n "$line" ] || return 1
+    echo "$line"
+  done <<<"$tables"
+}
+named_pictures() { # the /media/ paths the database names, one per line
+  local slots
+  slots="$(sql "$HAS_SLOTS")" || return 1
+  [ "$slots" = t ] || return 0
+  sql "$MEDIA_REFS"
+}
+pictures_ok() { # every named picture is on the volume, is what its name says, and is served
+  local refs ref dir
+  refs="$(named_pictures)" || return 1
+  [ -n "$refs" ] || return 0
+  dir="$(media_dir)" || return 1
+  while IFS= read -r ref; do
+    [[ "$ref" =~ ^/media/((photo|share)-([0-9a-f]{64})\.jpg)$ ]] || return 1
+    [ "$(sha256sum <"$dir/${BASH_REMATCH[1]}" 2>/dev/null | cut -d' ' -f1)" = "${BASH_REMATCH[3]}" ] || return 1
+    [ "$(app_status "$ref")" = 200 ] || return 1
+  done <<<"$refs"
+}
+backup_now() {
+  step "Encrypted backup (the nightly job, run now)"
+  systemctl start backchris-backup.service || die "the backup job failed (journalctl -u backchris-backup.service)"
+  grep -qx 'result=ok' "$SPOOL/status" 2>/dev/null || die "the backup job did not report success"
+  sed -n 's/^last_archive=/archive: /p' "$SPOOL/status"
+}
+
+baseline() {
+  prereq
+  step "What is deployed now (read only)"
+  [ -d "$PDIR/.git" ] || die "no portfolio checkout at $PDIR"
+  local current
+  current="$(tr -d '\r\n' <"$PDIR/state/current" 2>/dev/null)" || die "no release is recorded"
+  echo "recorded release: $current"
+  echo "checkout:         $(git -C "$PDIR" rev-parse HEAD 2>/dev/null)"
+  echo "running image:    $(docker inspect -f '{{.Config.Image}}' "$APP" 2>/dev/null)"
+  echo "schema revision:  $(docker exec "$DB" psql -U postgres -d portfolio_db -Atc 'select version_num from alembic_version' 2>/dev/null)"
+  docker volume inspect portfolio_media >/dev/null 2>&1 && echo "media volume:     exists" || echo "media volume:     none"
+  tail -n 5 "$PDIR/state/history.log" 2>/dev/null
+  [ "$current" = "$OLD" ] || die "the recorded release is not the expected $OLD"
+  current_image_is "$OLD" || die "the running image is not the expected release"
+  docker image inspect "$(image_of "$OLD")" >/dev/null 2>&1 || die "the image of the running release is missing, so rollback would not work"
+  running_healthy "$APP" || die "the app is not healthy"
+  echo "BASELINE CONFIRMED: $OLD"
+}
+
+old_data_unchanged() { # old_data_unchanged <fingerprint before>: the tables that existed still hold the same
+  local now t
+  now="$(fingerprint)" || die "cannot fingerprint the data"
+  while IFS= read -r t; do
+    [ "${t%%|*}" != alembic_version ] || continue # the schema revision, which a migration moves
+    grep -qxF -- "$t" <<<"$now" || die "a table that existed before the upgrade changed: ${t%%|*}"
+  done <<<"$1"
+  echo "the tables from before the upgrade are unchanged"
+}
+admin_off() { chk "/admin answers 404 before an account exists" test "$(app_status /admin/login)" = 404; [ "$FAILS" = 0 ] || die "/admin is not switched off"; }
+
+upgrade() {
+  prereq; disk_ok
+  local current before
+  current="$(tr -d '\r\n' <"$PDIR/state/current" 2>/dev/null)" || die "no release is recorded"
+  if [ -f "$(marker)" ]; then
+    [ "$(marked new)" = "$NEW" ] && [ "$(marked old)" = "$OLD" ] || die "another qualification is already marked in $(marker)"
+    [ "$current" = "$OLD" ] || [ "$current" = "$NEW" ] || die "the recorded release is neither the old nor the new commit"
+    echo "resuming the qualification started $(marked started)"
+  else
+    [ "$current" = "$OLD" ] || die "the recorded release is $current, not the expected $OLD; nothing was changed"
+    current_image_is "$OLD" || die "the running image is not the recorded release; nothing was changed"
+  fi
+  run_checks "before the upgrade"
+  before="$(fingerprint)" || die "cannot fingerprint the data"
+  backup_now
+  ( umask 077; printf 'old=%s\nnew=%s\nstarted=%s\n' "$OLD" "$NEW" "$STAMP" >"$(marker)" ) || die "cannot write the marker"
+
+  step "Admin key (generated once, never shown)"
+  PORTFOLIO_DIR="$PDIR" SECRET_SKIP_ROOT="${QUAL_SKIP_ROOT:-0}" bash "$INFRA_DIR/server/admin-secret.sh" || die "no admin key"
+
+  step "Check out and build the candidate"
+  git -C "$PDIR" fetch -q origin || die "fetch failed"
+  git -C "$PDIR" cat-file -e "$NEW^{commit}" 2>/dev/null || die "commit $NEW is not in the repository"
+  git -C "$PDIR" checkout -q --detach "$NEW" || die "checkout failed"
+  [ "$(git -C "$PDIR" rev-parse HEAD)" = "$NEW" ] && [ -z "$(git -C "$PDIR" status --porcelain)" ] || die "checkout is not clean at $NEW"
+  sampler_start
+  ( cd "$PDIR" && guarded "build $NEW" bash scripts/build_image.sh "$NEW" >/dev/null ) || die "image build failed"
+  docker image inspect "$(image_of "$NEW")" >/dev/null 2>&1 || die "image for $NEW is missing after the build"
+
+  deploy_step "Upgrade to the candidate" 0 "$NEW"
+  current_image_is "$NEW" || die "the candidate is not the one running"
+  run_checks "after the upgrade"; old_data_unchanged "$before"; admin_off
+  deploy_step "Rollback to the previous release, on the newer schema" 0 --rollback
+  current_image_is "$OLD" || die "rollback did not return to the old release"
+  run_checks "after the rollback"; old_data_unchanged "$before"
+  deploy_step "Deploy the candidate again" 0 "$NEW"
+  current_image_is "$NEW" || die "the candidate is not the one running"
+  run_checks "after the redeploy"; old_data_unchanged "$before"; admin_off
+  sampler_stop; summary
+  OFF=0; route
+  echo; echo "UPGRADE COMPLETE. Next: the owner creates the account (runbooks/LAUNCH_QUALIFICATION.md)."
+}
+
+backup_stage() {
+  prereq; load_lib
+  [ -f "$(marker)" ] || die "run the upgrade stage first"
+  [ "$(sql 'SELECT count(*) FROM public.admin_user;')" = 1 ] || die "create the admin account first"
+  local refs
+  refs="$(named_pictures)" || die "cannot list the pictures"
+  [ "$(grep -c . <<<"$refs")" = 2 ] || die "upload both pictures (photo and link preview) first"
+  chk "both pictures are on the volume, intact and served" pictures_ok
+  [ "$FAILS" = 0 ] || die "the pictures are not in order"
+  backup_now
+  echo; echo "BACKUP TAKEN. Next, on the PC: pull it and run verify-restore.sh with --export."
+}
+
+restore_offsite() {
+  prereq; load_lib
+  [ -f "$(marker)" ] || die "run the upgrade stage first"
+  current_image_is "$(marked new)" || die "the candidate is not the one running"
+  [ -d "$FILES" ] || die "--files: no such folder"
+  [[ "$SUMS" =~ ^[0-9a-f]{64}$ ]] || die "--sums-sha256 must be the hash verify-restore.sh printed"
+
+  step "Take a private copy and check it is what the PC exported"
+  local work bdir f
+  bdir="${QUAL_BACKUP_DIR:-/var/backups/portfolio-qualification}"
+  ( umask 077; mkdir -p "$bdir" ) && chmod 700 "$bdir" || die "cannot create $bdir"
+  work="$(mktemp -d "$bdir/restore.XXXXXX")" || die "cannot create a work folder"
+  RESTORE_WORK="$work"
+  for f in EXPORT.SHA256 portfolio_db.dump media.tar FINGERPRINT SHA256SUMS; do
+    [ -f "$FILES/$f" ] && [ ! -L "$FILES/$f" ] || die "$f is missing from $FILES"
+    cp -- "$FILES/$f" "$work/$f" || die "cannot copy $f"
+  done
+  [ "$(sha256sum <"$work/EXPORT.SHA256" | cut -d' ' -f1)" = "$SUMS" ] || die "EXPORT.SHA256 is not the file the PC wrote"
+  for f in portfolio_db.dump media.tar FINGERPRINT SHA256SUMS; do
+    grep -qxF -- "$(sha256sum <"$work/$f" | cut -d' ' -f1)  $f" "$work/EXPORT.SHA256" || die "$f was changed on the way"
+  done
+  echo "the four files match the PC's hashes"
+
+  step "Configuration in the backup equals the live one"
+  grep -qxF -- "$(sha256sum <"$PDIR/.env" | cut -d' ' -f1)  ./portfolio.env" "$work/SHA256SUMS" ||
+    die "the backed-up portfolio .env differs from the live one; take a new backup"
+  echo "portfolio .env (passwords, admin key): identical"
+  if grep -qxF -- "$(sha256sum <"$INFRA_DIR/caddy/.env" | cut -d' ' -f1)  ./caddy.env" "$work/SHA256SUMS"; then
+    echo "caddy .env: identical"
+  else
+    echo "caddy .env: differs from the live one (expected only if the owner address changed)"
+  fi
+
+  step "The live data must differ now, or the restore proves nothing"
+  local live refs_before refs_after
+  live="$(full_fingerprint)" || die "cannot fingerprint the live data"
+  [ "$live" != "$(cat "$work/FINGERPRINT")" ] || die "nothing changed since the backup: replace both pictures and a text first"
+  refs_before="$(named_pictures)" || die "cannot list the pictures"
+
+  deploy_step "Restore the database from the off-server copy" 0 --restore "$work/portfolio_db.dump"
+  step "Restore the pictures"
+  local dir
+  dir="$(media_dir)" || die "no media volume"
+  tar -C "$dir" -xpf "$work/media.tar" || die "cannot unpack the pictures"
+  chown -R 10001:10001 "$dir" || die "cannot set the owner of the pictures"
+
+  chk "every table equals the backup (rows and content)" test "$(full_fingerprint)" = "$(cat "$work/FINGERPRINT")"
+  refs_after="$(named_pictures)" || die "cannot list the pictures"
+  chk "the database names the earlier pictures again" test -n "$refs_after" -a "$refs_after" != "$refs_before"
+  chk "they are on the volume, intact and served" pictures_ok
+  [ "$FAILS" = 0 ] || die "$FAILS check(s) failed after the restore"
+  local d
+  for d in $(docker exec "$DB" psql -U postgres -Atc "select datname from pg_database where datname like 'portfolio_db_replaced_%'"); do
+    [[ "$d" =~ ^portfolio_db_replaced_[0-9]{14}$ ]] || die "unexpected database name $d"
+    docker exec "$DB" psql -U postgres -c "DROP DATABASE \"$d\"" >/dev/null || die "cannot drop $d"
+    echo "dropped $d"
+  done
+  run_checks "after the off-server restore"
+  echo; echo "OFF-SERVER RESTORE COMPLETE. Log in again and look at both pictures. Then delete $FILES."
+}
+
+launch_reset() {
+  prereq; load_lib
+  [ "$YES_DELETE" = 1 ] || die "this deletes the database, the pictures and the local dumps: add --yes-delete-qualification-data"
+  [ -f "$(marker)" ] || die "no qualification is marked: refusing (launch-reset runs once, right after a qualification)"
+  local new; new="$(marked new)"
+  sha_ok "$new" || die "the marker names no release"
+  current_image_is "$new" || die "the qualified release is not the one running"
+  perms_ok || die "$PDIR is not root-owned and private"
+  ! grep -qx 'LEGAL_PAGES=real' <(caddy_env) || die "Caddy is set to serve real legal pages"
+  [ ! -e "$LEGAL_BASE/published" ] || die "the site has been public: refusing to delete its data"
+  seed_present || die "the database does not hold the fictional seed markers: refusing"
+  local names n c
+  names="$(database_names)" || die "cannot list databases"
+  for n in $names; do
+    case "$n" in postgres | template0 | template1 | portfolio_db) ;; *) die "unexpected database $n: refusing" ;; esac
+  done
+  for c in $(docker ps -a --filter label=com.docker.compose.project=portfolio --format '{{.Names}}'); do
+    case "$c" in "$APP" | "$DB") ;; *) die "container $c is not part of the portfolio stack; refusing" ;; esac
+  done
+
+  step "Keep a copy first (fictional data, outside what is deleted)"
+  local bdir dir
+  bdir="${QUAL_BACKUP_DIR:-/var/backups/portfolio-qualification}"
+  ( umask 077; mkdir -p "$bdir" ) && chmod 700 "$bdir" || die "cannot create $bdir"
+  dir="$(media_dir)" || die "no media volume"
+  ( umask 077; docker exec "$DB" pg_dump -U postgres -Fc --exclude-table-data=login_attempt portfolio_db >"$bdir/before-reset-$STAMP.dump" &&
+    tar -C "$dir" -cf "$bdir/before-reset-$STAMP-media.tar" . ) || die "the copy failed; nothing was removed"
+  [ -s "$bdir/before-reset-$STAMP.dump" ] || die "the copy is empty; nothing was removed"
+  echo "$bdir/before-reset-$STAMP.dump and -media.tar"
+
+  step "Delete the qualification data"
+  ( cd "$PDIR" && docker compose -p portfolio --env-file .env --env-file state/release.env down ) || die "docker compose down failed"
+  docker volume rm portfolio_db portfolio_media >/dev/null || die "cannot remove the volumes"
+  ( cd "$PDIR" && rm -f backups/*.dump state/current state/previous state/release.env ) || die "cannot remove the local dumps and pointers"
+
+  deploy_step "Start empty, with the seed only" 0 "$new" --init
+  current_image_is "$new" || die "the candidate is not the one running"
+  run_checks "after the reset"; admin_off
+  chk "no admin account is left" test "$(sql 'SELECT count(*) FROM public.admin_user;')" = 0
+  chk "no picture is named" test -z "$(named_pictures)"
+  chk "the media volume is empty" test -z "$(ls -A "$(media_dir)")"
+  [ "$FAILS" = 0 ] || die "$FAILS check(s) failed"
+  rm -f -- "$(marker)" || die "cannot remove the marker"
+  echo; echo "LAUNCH RESET COMPLETE ($STAMP). Backups made before this time hold fictional data: never restore them."
+}
+
 case "$STAGE" in
   provision) provision ;;
   drill) drill ;;
   route) route ;;
   reset) do_reset ;;
   visitor) visitor ;;
+  baseline) baseline ;;
+  upgrade) upgrade ;;
+  backup) backup_stage ;;
+  restore) restore_offsite ;;
+  launch-reset) launch_reset ;;
   check) prereq; run_checks "on request" ;;
   measure)
     prereq; sampler_start

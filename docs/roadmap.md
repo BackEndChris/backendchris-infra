@@ -66,3 +66,9 @@ Approved change: qualify the server privately **before** public activation. Noth
 - Phase 0 stays **open** until step 8; Phase 1 can reach 1.4 while it is.
 - Public activation could come earlier, but finish 3 to 5 first: public mode has no owner-only route.
 - The public Portfolio still waits for a working admin panel (Phase 2). Caddy has no public Portfolio mode at all.
+
+### R3 preparation (2026-12-14, local only)
+Candidate `8936d894d520f9678d66d72d676b35e697920824`. `portfolio-qualify.sh` gained `baseline`, `upgrade`, `backup`, `restore` and `launch-reset`; `verify-restore.sh --export` and the route check's admin checks are new (`runbooks/LAUNCH_QUALIFICATION.md`). R3 runs entirely in private mode, independent of R2 and the legal details.
+
+**Rehearsed locally** with the real images of both releases and real Caddy in an isolated Docker-in-Docker host: baseline, upgrade, rollback, redeploy, route, admin login and uploads over HTTPS, backup, PC export, server restore with the earlier pictures back, visitor check, reset. `verify.sh`, `ss`, `swapon` and the systemd unit were stand-ins there. **Not performed:** anything on the server, a phone authenticator, a reboot. The server baseline is owner-stated until `baseline` confirms it.
+

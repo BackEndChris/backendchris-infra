@@ -69,7 +69,7 @@ sudo -H bash /srv/infra/server/go-public.sh --commit <SHA> --stage private --own
 Run the drill as before, then switch back with `--stage placeholder` or `preview`. Finish all drills and resets **before** entering real content: `reset` deletes the database.
 
 ## Preview and launch
-The Portfolio release must be deployed and qualified on the server first, with `ADMIN_SECRET_KEY` in `/srv/portfolio/.env` and the owner's account created (`docs/decisions/0009`).
+The qualification (`LAUNCH_QUALIFICATION.md`) is private and comes first; it does not need R2. The Portfolio release must be deployed and qualified on the server first, with `ADMIN_SECRET_KEY` in `/srv/portfolio/.env` and the owner's account created (`docs/decisions/0009`).
 
 ```bash
 sudo -H bash /srv/infra/server/go-public.sh --commit <SHA> --stage preview --owner-ip <your IPv4>

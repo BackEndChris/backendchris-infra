@@ -77,6 +77,16 @@ cp "$A" "$W/out/bc-backup-20000101T000000Z.tar.age"; echo x >>"$W/out/bc-backup-
 cp "$A.sha256" "$W/out/bc-backup-20000101T000000Z.tar.age.sha256"
 "${V[@]}" --key "$W/out/work.key" "$W/out/bc-backup-20000101T000000Z.tar.age" >"$W/bad.log" 2>&1
 t "a damaged archive is not reported as restorable" test $? != 0
+"${V[@]}" --key "$W/out/work.key" --export "$W/export" "$A" >"$W/exp.log" 2>&1
+t "a passed restore check exports for the server" test $? = 0
+t "the export holds the dump, pictures and hashes, no .env" test "$(ls "$W/export" | tr '\n' ' ')" = "EXPORT.SHA256 FINGERPRINT SHA256SUMS media.tar portfolio_db.dump "
+t "the printed hash is that of the export list" grep -qF -- "--sums-sha256 $(sha256sum <"$W/export/EXPORT.SHA256" | cut -d' ' -f1)" "$W/exp.log"
+"${V[@]}" --key "$W/out/work.key" --export "$W/export" "$A" >/dev/null 2>&1
+t "an existing export folder is refused" test $? != 0
+"${V[@]}" --key "$W/out/work.key" --decrypt-only --export "$W/export2" "$A" >/dev/null 2>&1
+t "no export without the full check" test $? != 0 -a ! -e "$W/export2"
+"${V[@]}" --key "$W/out/work.key" --export "$W/export3" "$W"/out/nokey/*.tar.age >/dev/null 2>&1
+t "a failed check exports nothing" test ! -e "$W/export3"
 t "no throwaway containers or networks are left" bash -c '[ -z "$(docker ps -aq --filter name=bc-restore)$(docker network ls -q --filter name=bc-restore)" ]'
 echo
 echo "restore test: $N checks, $F failed"

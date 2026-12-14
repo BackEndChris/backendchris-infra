@@ -62,6 +62,10 @@ INFO: 172.30.0.2:4000 - \"GET /health HTTP/1.1\" 200 OK}"; exit 0 ;;
       ps) echo cid1; exit 0 ;;
     esac ;;
   exec)
+    if [ "$2" = -i ] && [ "$4" = psql ]; then
+      q="$(cat)"
+      case "$q" in *admin_user*) echo "${T_ADMINS-0}" ;; *string_agg*) echo "public.projects|3|hashA" ;; *format*) echo public.projects ;; *to_regclass*) echo f ;; esac; exit 0
+    fi
     case "$*" in
       *urlopen*) echo "${T_READY-200}" ;;
       *pg_dump*-Fc*) [ -z "${T_BACKUP_FAIL-}" ] || exit 1; [ -n "${T_BACKUP_EMPTY-}" ] || echo PGDMP-fictional-binary ;;
@@ -102,6 +106,7 @@ fresh() {
   : >"$CALLS"; chmod 755 "$WORK/srv"
   printf 'DOMAIN=qual.test\nSITE_MODE=private\nOWNER_IP=198.51.100.23\n' >"$I/caddy/.env"
   printf '#!/usr/bin/env bash\necho "verify $*" >>"$CALLS"\nexit "${T_VERIFY_RC-0}"\n' >"$I/server/verify.sh"
+  mkdir -p "$I/backups"; cp "$HERE/../../backups/lib.sh" "$I/backups/"
   printf '.env\n' >"$I/.gitignore"
   git -C "$I" init -q && git -C "$I" add -A && git -C "$I" -c user.name=t -c user.email=t@example.com commit -qm base
   INFRA="$(git -C "$I" rev-parse HEAD)"
@@ -153,7 +158,7 @@ D
   NEW="$(git -C "$REMOTE" rev-parse HEAD)"
   unset T_UID T_NOSWAP T_DF_KB T_DF_MB T_SS T_PORTS T_NONET T_INTERNAL T_DBMB T_REPLACED T_WGET_RC T_SITEMODE T_OWNER \
     T_STATE T_CADDY_HEALTH T_DBNET T_APPNET T_VERIFY_RC T_BUILD_FAIL T_NOIMAGE T_ROLLBACK_NOOP T_FAIL_ON T_DEPLOY_RC T_CADDY_UP_RC T_MEMAVAIL T_SWAPFREE T_BUILD_DRAIN T_FP_EMPTY T_ROWS T_FP_AFTER T_NOMARKER T_LEAK T_PLAIN_PW QUAL_MIN_DISK_MB \
-    T_LOGS T_NO_CADDYDATA T_NOVOLUME T_DOWN_RC T_READY T_DBNAMES T_LEGAL_REAL T_DB_STATE T_NOREFUSE T_REFUSE_WRONG T_REFUSE_DAMAGE T_REFUSE_APP_RESTART T_REFUSE_DB_RESTART T_REFUSE_IMGID T_REFUSE_PTR T_REFUSE_DBS T_REFUSE_GUARD T_EXTRA_CTR T_BACKUP_FAIL T_BACKUP_EMPTY T_NOTOC T_OTHER_SCHEMA T_BACKUP_DIR
+    T_LOGS T_NO_CADDYDATA T_NOVOLUME T_DOWN_RC T_READY T_DBNAMES T_LEGAL_REAL T_DB_STATE T_NOREFUSE T_REFUSE_WRONG T_REFUSE_DAMAGE T_REFUSE_APP_RESTART T_REFUSE_DB_RESTART T_REFUSE_IMGID T_REFUSE_PTR T_REFUSE_DBS T_REFUSE_GUARD T_ADMINS T_EXTRA_CTR T_BACKUP_FAIL T_BACKUP_EMPTY T_NOTOC T_OTHER_SCHEMA T_BACKUP_DIR
 }
 run() { # run <stage> [args]
   local stage="$1"; shift
@@ -422,6 +427,59 @@ unset T_STATE
 provisioned; t "measure samples and summarises"      exit_is 0 run measure --seconds 2
 t "  summary was printed"                            grep -q "peak swap used" "$R"/measure-*.log
 fresh; t "a non-numeric duration is refused"         exit_is 1 run measure --seconds x
+
+
+# ---- launch candidate stages: the refusals (the success paths are rehearsed with real images)
+cand() { run "$1" --portfolio-commit "$NEW" --old-commit "$OLD"; }
+deployed() { provisioned; echo "$OLD" >"$P/state/current"; echo "$OLD" >"$WORK/image"; }
+deployed; t "baseline confirms the expected release"   exit_is 0 cand baseline
+t "  and changes nothing"                             bash -c "! grep -qE '^deploy|compose up|volume (rm|create)' '$CALLS'"
+deployed; echo "$NEW" >"$P/state/current"
+t "baseline refuses another recorded release"         exit_is 1 cand baseline
+t "upgrade refuses another recorded release"          exit_is 1 cand upgrade
+t "  before any deploy, backup or marker"             bash -c "! grep -q '^deploy' '$CALLS' && [ ! -e '$P/state/qualification' ]"
+deployed; echo "$NEW" >"$WORK/image"
+t "baseline refuses another running image"            exit_is 1 cand baseline
+deployed; printf 'old=x\nnew=y\n' >"$P/state/qualification"
+t "upgrade refuses another qualification's marker"    exit_is 1 cand upgrade
+deployed; t "backup needs the upgrade first"          exit_is 1 run backup
+deployed; : >"$P/state/qualification"; T_ADMINS=0; export T_ADMINS
+t "backup needs the admin account"                    exit_is 1 run backup
+unset T_ADMINS
+
+marked_run() { deployed; printf 'old=%s\nnew=%s\n' "$OLD" "$NEW" >"$P/state/qualification"; echo "$NEW" >"$WORK/image"; }
+export_dir() { # a well-formed export that matches the live .env
+  X="$WORK/export"; rm -rf "$X"; mkdir -p "$X"; echo dump >"$X/portfolio_db.dump"; echo tar >"$X/media.tar"; echo fp >"$X/FINGERPRINT"
+  echo "$(sha256sum <"$P/.env" | cut -d' ' -f1)  ./portfolio.env" >"$X/SHA256SUMS"
+  (cd "$X" && for f in portfolio_db.dump media.tar FINGERPRINT SHA256SUMS; do echo "$(sha256sum <"$f" | cut -d' ' -f1)  $f"; done >EXPORT.SHA256)
+  SUM="$(sha256sum <"$X/EXPORT.SHA256" | cut -d' ' -f1)"
+}
+no_restore() { ! grep -q -- '--restore' "$CALLS" && [ -z "$(ls "$WORK/backups-out" 2>/dev/null)" ]; }
+marked_run; export_dir
+t "restore refuses a wrong export hash"               exit_is 1 run restore --files "$X" --sums-sha256 "$(printf '0%.0s' {1..64})"
+t "  nothing restored, no copy left"                  no_restore
+echo changed >>"$X/portfolio_db.dump"
+t "restore refuses a file changed after the export"   exit_is 1 run restore --files "$X" --sums-sha256 "$SUM"
+t "  nothing restored, no copy left"                  no_restore
+export_dir; echo other >>"$P/.env"
+t "restore refuses when the backed-up .env differs"   exit_is 1 run restore --files "$X" --sums-sha256 "$SUM"
+t "  nothing restored"                                no_restore
+marked_run; export_dir; rm "$X/media.tar"
+t "restore refuses a missing file"                    exit_is 1 run restore --files "$X" --sums-sha256 "$SUM"
+
+reset_refused() { # reset_refused <description>
+  t "launch-reset refuses $1"                          exit_is 1 run launch-reset --yes-delete-qualification-data
+  t "  and removed nothing"                            bash -c "[ ! -e '$WORK/removed' ] && [ ! -e '$WORK/downed' ]"
+}
+marked_run; t "launch-reset without the flag is refused" exit_is 1 run launch-reset
+t "  and removed nothing"                             test ! -e "$WORK/removed"
+deployed; reset_refused "without a qualification marker"
+marked_run; mkdir -p "$WORK/legal"; : >"$WORK/legal/published"; export LEGAL_BASE="$WORK/legal"; reset_refused "after the site was public"; unset LEGAL_BASE
+marked_run; export T_LEGAL_REAL=1; reset_refused "with real legal pages"; unset T_LEGAL_REAL
+marked_run; export T_SITEMODE=public; reset_refused "in public mode"; unset T_SITEMODE
+marked_run; export T_NOMARKER=1; reset_refused "data without the fictional marker"; unset T_NOMARKER
+marked_run; export T_DBNAMES='postgres\nportfolio_db\nother'; reset_refused "an unexpected database"; unset T_DBNAMES
+marked_run; echo "$OLD" >"$WORK/image"; reset_refused "when another release runs"
 
 echo
 echo "passed: $PASSED  failed: $FAILED"
