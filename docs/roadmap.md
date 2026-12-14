@@ -43,7 +43,10 @@ The journal retention observation is due 2026-12-26. Retention is configured and
 
 ### R1 local verification (2026-12-14)
 Script suites: verify 86, render-legal 37, go-public 88, admin-secret 11, qualify-private 79, portfolio-qualify 204, install-docker 28, owner-route 43, run-pull 8; backups 146 and restore 14; Compose config and Caddyfile validation; secret scan. All without failures.
-**Caddy runtime:** 105/105 and later 125/125, but two earlier runs failed their first section (49 failures: Caddy never started). The test hid Docker's error then, and the cause is **not known**; it now prints it. CI on `740197e` (run 49274014093): scripts, Caddy and secret scan passed; the backup job failed one new restore check, because the test itself removed a folder's execute bit (Windows ignores that). Fixed in the following commit. **Nothing in R1 has run on the server.**
+**Caddy runtime:** 105/105 and 125/125. Three earlier runs failed their first section (49 failures). Cause, found when it recurred: the Portfolio's `rehearse_deploy.sh` was using `172.30.0.0/24` on the same PC (`Pool overlaps`; the two earlier logs did not keep the error). The test now stops with that message. CI on `740197e` (run 49274014093): scripts, Caddy and secret scan passed; the backup job failed one new restore check, because the test itself removed a folder's execute bit (Windows ignores that). Fixed in the following commit. **Nothing in R1 has run on the server.**
+
+### Portfolio L3 compatibility (2026-12-14, local only)
+Backups leave out `login_attempt` rows; a backup fails if a picture the database names is missing from the archive; the restore check verifies the named pictures; the privacy notice states the 75-minute retention. Backups 154 and restore 17 checks, Caddy 125, verify 86, render-legal 39, go-public 88, portfolio-qualify 204, run-pull 8, no failures. **Not pushed, not run in CI, not on the server.**
 
 ## Original order (revised 2026-12-11)
 Approved change: qualify the server privately **before** public activation. Nothing else in the architecture changes. Each live step still needs its own approval.

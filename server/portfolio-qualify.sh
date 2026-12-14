@@ -318,7 +318,8 @@ current_image_is() { [ "$(docker inspect -f '{{.Config.Image}}' "$APP" 2>/dev/nu
 db_psql() { docker exec "$DB" psql -U postgres -d portfolio_db -Atc "$1"; }
 fingerprint() { # one line per table: name|rows|content hash (nothing else, no data is printed)
   local tables t
-  tables="$(db_psql "select table_name from information_schema.tables where table_schema='public' and table_type='BASE TABLE' order by 1")" || return 1
+  # Not login_attempt: dumps leave its rows out, so it differs after a restore by design.
+  tables="$(db_psql "select table_name from information_schema.tables where table_schema='public' and table_type='BASE TABLE' and table_name <> 'login_attempt' order by 1")" || return 1
   [ -n "$tables" ] || return 1
   for t in $tables; do
     [[ "$t" =~ ^[a-z_][a-z0-9_]*$ ]] || return 1

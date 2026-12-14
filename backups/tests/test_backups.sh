@@ -52,7 +52,9 @@ app=()
 cat "$W/full.log"
 t "full restore check passes" test $rc = 0
 t "database fingerprint matched" grep -q '^PASS  tables, row counts and content hashes' "$W/full.log"
-t "uploaded files restored and matched" grep -q '^PASS  uploaded files unpack and match their hashes (2 files)' "$W/full.log"
+t "uploaded files restored and matched" grep -q '^PASS  uploaded files unpack and match their hashes (3 files)' "$W/full.log"
+t "named pictures are restored" grep -q '^PASS  every picture the database names is restored (1 named)' "$W/full.log"
+t "no login attempts were restored" grep -q '^PASS  no login attempts are in the backup' "$W/full.log"
 t "certificates matched" grep -q '^PASS  root certificate fingerprint' "$W/full.log"
 t "replacement server is never claimed" grep -q '^NOT PERFORMED' "$W/full.log"
 if [ -n "${APP_REPO:-}" ]; then
@@ -62,6 +64,7 @@ else
 fi
 t "the admin key is found with the account" grep -q '^PASS  the admin account has its ADMIN_SECRET_KEY' "$W/full.log"
 "${V[@]}" --key "$W/out/work.key" "$W"/out/nokey/*.tar.age >"$W/nokey.log" 2>&1
+t "a picture that does not match its name is reported" grep -q '^FAIL  every picture the database names' "$W/nokey.log"
 t "an account without its key is reported as a failure" grep -q '^FAIL  the admin account has its ADMIN_SECRET_KEY' "$W/nokey.log"
 "${V[@]}" --key "$W/out/recovery.key" --decrypt-only "$A" >"$W/rec.log" 2>&1
 t "the recovery key alone decrypts and the hashes match" grep -q 'All checks passed' "$W/rec.log"

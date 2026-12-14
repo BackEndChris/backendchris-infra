@@ -24,4 +24,4 @@ Leave `/admin` open to everyone behind the login only (kept as an option: the ad
 ## Consequences
 - Backups live only on the server and the owner's PC at launch; recovery time on a new server is unknown.
 - FR6 applies to the first release for the Portfolio only: one database and one hostname, plus `www`.
-- Database dumps made before deploys stay on the server without a limit; the privacy notice says they can be kept longer. Choosing a limit is a follow-up.
+- Database dumps made before deploys stay on the server without a limit. From Portfolio milestone L3 they, like Infra's backups, hold no login-attempt rows. Choosing a limit is a follow-up.

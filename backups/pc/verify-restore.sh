@@ -149,6 +149,23 @@ if [ -f "$F/media.tar" ]; then
 else
   echo "      (no upload volume when this backup was made)"
 fi
+ask() { echo "$1" | sql portfolio_db | tr -d '\r'; }
+if [ "$(ask "SELECT to_regclass('public.login_attempt') IS NOT NULL;")" = t ]; then
+  is "no login attempts are in the backup" test "$(ask "SELECT count(*) FROM public.login_attempt;")" = 0
+fi
+if [ "$(ask "$HAS_SLOTS")" = t ]; then
+  total=0 bad=0
+  while IFS= read -r ref; do
+    [ -n "$ref" ] || continue
+    total=$((total + 1))
+    # An upload is named after its content, so the name also proves the bytes.
+    if [[ "$ref" =~ ^/media/((photo|share)-([0-9a-f]{64})\.jpg)$ ]] &&
+       [ "$(sha256sum <"$T/media/${BASH_REMATCH[1]}" 2>/dev/null | cut -d' ' -f1)" = "${BASH_REMATCH[3]}" ]; then :; else
+      bad=$((bad + 1))
+    fi
+  done <<<"$(ask "$MEDIA_REFS")"
+  is "every picture the database names is restored ($total named)" test "$bad" = 0
+fi
 want="$(m caddy_root_sha256)"
 if [ -n "$want" ]; then
   root="$T/certs/caddy/pki/authorities/local"

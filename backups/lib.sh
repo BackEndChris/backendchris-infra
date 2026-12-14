@@ -4,8 +4,15 @@ NAME_RE='^bc-backup-[0-9]{8}T[0-9]{6}Z\.tar\.age$'
 
 # Session settings that change how a row is written as text. Both sides of a comparison must use them.
 FP_SETTINGS="SET timezone='UTC'; SET datestyle='ISO, MDY'; SET intervalstyle='postgres'; SET extra_float_digits=1; SET bytea_output='hex';"
-# Every table outside the system schemas, as a safely quoted qualified name.
-FP_TABLES="SELECT format('%I.%I', schemaname, tablename) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema') ORDER BY 1;"
+# Visitor addresses of login attempts are never backed up: the rows are left out of the dump
+# (the table itself is kept), so it is left out of the comparison too.
+NO_DATA_TABLE="public.login_attempt"
+# Every other table outside the system schemas, as a safely quoted qualified name.
+FP_TABLES="SELECT format('%I.%I', schemaname, tablename) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema') AND (schemaname, tablename) <> ('public','login_attempt') ORDER BY 1;"
+# The uploaded pictures the site names (the app's slots "photo" and "seo_image"). Ask for
+# HAS_SLOTS first: the second statement fails where the table does not exist.
+HAS_SLOTS="SELECT to_regclass('public.content_slot') IS NOT NULL;"
+MEDIA_REFS="SELECT value FROM public.content_slot WHERE key IN ('photo','seo_image') AND value LIKE '/media/%' ORDER BY 1;"
 fp_query() { # fp_query <qualified table>: prints name|rows|content hash, no data
   printf "SELECT '%s', count(*), md5(coalesce(string_agg(x::text, '' ORDER BY x::text), '')) FROM %s x;" "${1//\'/\'\'}" "$1"
 }

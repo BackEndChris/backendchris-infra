@@ -12,6 +12,12 @@
 export MSYS_NO_PATHCONV=1   # Git Bash on Windows: don't rewrite container paths
 cd "$(dirname "$0")/.." || exit 1
 if [ -e .env ]; then echo "caddy/.env exists; refusing to overwrite it." >&2; exit 1; fi
+# The stack needs 172.30.0.0/24 to itself; the Portfolio's rehearsal script uses the same range.
+for n in $(docker network ls -q); do
+  if docker network inspect -f '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}' "$n" 2>/dev/null | grep -q ' 172\.30\.'; then
+    echo "172.30.0.0/24 is already in use by another Docker network; run this when it is free." >&2; exit 1
+  fi
+done
 # Public mode here (DOMAIN=localhost still uses the internal CA); private mode
 # is tested at the end.
 printf 'DOMAIN=localhost\nACME_EMAIL=test@example.com\nSITE_MODE=public\nLEGAL_PAGES=test\n' > .env

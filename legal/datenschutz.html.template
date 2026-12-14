@@ -31,7 +31,7 @@
     <p>Um die Seite auszuliefern, verarbeitet der Server Ihre IP-Adresse und die Angaben Ihrer Anfrage. Ein Zugriffsprotokoll wird nicht geführt. Tritt ein Fehler auf, können IP-Adresse und Anfrage in einem Fehlerprotokoll bis zu 15 Tage gespeichert werden. Protokolle über Anmeldeversuche am Server (Sicherheitsprotokolle) werden bis zu etwa zwei Monate gespeichert.</p>
 <!--/NOAPP-->
 <!--APP-->
-    <p>Um die Seite auszuliefern, verarbeitet der Server Ihre IP-Adresse und die Angaben Ihrer Anfrage. Die Anwendung protokolliert zu jeder Anfrage die IP-Adresse, den Zeitpunkt, die aufgerufene Adresse und das Ergebnis. Diese Protokolle und Fehlerprotokolle werden 14 Tage, höchstens etwa 15 Tage, gespeichert. Protokolle über Anmeldeversuche am Server (Sicherheitsprotokolle) werden bis zu etwa zwei Monate gespeichert. Die Verarbeitung der IP-Adresse ist technisch erforderlich, um die Seite aufzurufen.</p>
+    <p>Um die Seite auszuliefern, verarbeitet der Server Ihre IP-Adresse und die Angaben Ihrer Anfrage. Die Anwendung protokolliert zu jeder Anfrage die IP-Adresse, den Zeitpunkt, die aufgerufene Adresse und das Ergebnis. Diese Protokolle und Fehlerprotokolle werden 14 Tage, höchstens etwa 15 Tage, gespeichert. Protokolle über Anmeldeversuche am Server (Sicherheitsprotokolle) werden bis zu etwa zwei Monate gespeichert. Die Verarbeitung der IP-Adresse ist technisch erforderlich, um die Seite aufzurufen. Ein fehlgeschlagener Anmeldeversuch im Verwaltungsbereich wird mit der IP-Adresse ebenfalls protokolliert.</p>
 <!--/APP-->
     <p>Zweck ist der sichere und störungsfreie Betrieb. Rechtsgrundlage ist mein berechtigtes Interesse daran (Art. 6 Abs. 1 lit. f DSGVO).</p>
 <!--NOAPP-->
@@ -41,7 +41,7 @@
 <!--APP-->
     <h2>4. Cookies, Analyse, Anmeldung</h2>
     <p>Besucher erhalten keine Cookies. Diese Website nutzt keine Analyse-Dienste, enthält keine Formulare für Besucher und lädt keine Inhalte von Dritten. Es findet keine automatisierte Entscheidungsfindung statt. Links zu anderen Websites (zum Beispiel GitHub oder LinkedIn) führen erst beim Anklicken dorthin.</p>
-    <p>Nur für den Betreiber gibt es eine Anmeldung. Dabei wird ein technisch notwendiges Sitzungs-Cookie gesetzt (§ 25 Abs. 2 Nr. 2 TDDDG). Bei Anmeldeversuchen speichert der Server die IP-Adresse in der Datenbank, um Missbrauch abzuwehren (Art. 6 Abs. 1 lit. f DSGVO), bis eine erfolgreiche Anmeldung von dieser Adresse erfolgt oder ein späterer Anmeldeversuch mehr als 15 Minuten danach stattfindet. Sie kann auch in Datensicherungen enthalten sein: verschlüsselte Sicherungen werden nach etwa fünf Wochen gelöscht; Sicherungen, die auf dem Server vor einer Aktualisierung angelegt werden, können länger bestehen.</p>
+    <p>Nur für den Betreiber gibt es eine Anmeldung. Dabei wird ein technisch notwendiges Sitzungs-Cookie gesetzt (§ 25 Abs. 2 Nr. 2 TDDDG). Bei Anmeldeversuchen speichert der Server die IP-Adresse in der Datenbank, um die Zahl der Versuche zu begrenzen (Art. 6 Abs. 1 lit. f DSGVO). Sie wird nach einer erfolgreichen Anmeldung sofort, sonst spätestens nach 75 Minuten gelöscht und ist nicht in Datensicherungen enthalten.</p>
 <!--/APP-->
     <h2>5. Kontakt per E-Mail</h2>
     <p>Wenn Sie mir schreiben, verarbeite ich Ihre Angaben, um zu antworten (Art. 6 Abs. 1 lit. f DSGVO), und lösche sie, wenn sie dafür nicht mehr nötig sind und keine gesetzliche Aufbewahrungspflicht besteht. Mein E-Mail-Anbieter ist {{MAIL_PROVIDER}}.</p>
@@ -54,7 +54,7 @@
     <p lang="en">No cookies, analytics, forms or access log. The server (Hetzner, Germany) processes your IP address to deliver the page; error logs may keep it for up to 15 days (legitimate interest, Art. 6(1)(f) GDPR). The controller is named above; you may ask for access, correction, deletion or restriction, object, and complain to a data protection authority.</p>
 <!--/NOAPP-->
 <!--APP-->
-    <p lang="en">No cookies for visitors, no analytics, no visitor forms. The server (Hetzner, Germany) processes your IP address to deliver the page; the application logs address, time, requested page and result, kept for about 15 days at most (legitimate interest, Art. 6(1)(f) GDPR). Attempts to log in to the owner's area store the address as described above. The controller is named above; you may ask for access, correction, deletion or restriction, object, and complain to a data protection authority.</p>
+    <p lang="en">No cookies for visitors, no analytics, no visitor forms. The server (Hetzner, Germany) processes your IP address to deliver the page; the application logs address, time, requested page and result, kept for about 15 days at most (legitimate interest, Art. 6(1)(f) GDPR). Attempts to log in to the owner's area store the address for at most 75 minutes, outside any backup; a failed attempt also appears in the log. The controller is named above; you may ask for access, correction, deletion or restriction, object, and complain to a data protection authority.</p>
 <!--/APP-->
     <p><a href="/">Startseite</a> · <a href="/impressum">Impressum</a> · <a href="/datenschutz">Datenschutz</a></p>
   </main>

@@ -187,8 +187,20 @@ rm -f $SPOOL/bc-backup-2025*
 newest_is() { local a; a="$(cd $SPOOL && ls bc-backup-*.tar.age | tail -n 1)"; rm -rf /tmp/m; mkdir /tmp/m; age -d -i /tmp/work.key "$SPOOL/$a" | tar -C /tmp/m -xf -; grep -qx "$1" /tmp/m/MANIFEST; }
 t "no upload volume: recorded as such" newest_is media_files=no-volume
 mkdir -p /tmp/mediavol/sub; echo picture >/tmp/mediavol/photo.jpg; echo cv >"/tmp/mediavol/sub/my cv.pdf"; sleep 1
+# A picture the site uses, named after its content as the app names it, and a login attempt.
+echo portrait >/tmp/mediavol/p; h="$(sha256sum </tmp/mediavol/p | cut -d' ' -f1)"; mv /tmp/mediavol/p "/tmp/mediavol/photo-$h.jpg"
+echo half >/tmp/mediavol/upload.tmp
+q "CREATE TABLE IF NOT EXISTS content_slot(key text PRIMARY KEY, value text NOT NULL); ALTER TABLE content_slot OWNER TO portfolio_app"
+slot() { q "INSERT INTO content_slot(key,value) VALUES ('$1','$2') ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value"; }
+slot photo "/media/photo-$h.jpg"; slot seo_image /static/share.png
+q "CREATE TABLE IF NOT EXISTS login_attempt(id int, address text, attempted_at timestamptz); ALTER TABLE login_attempt OWNER TO portfolio_app;
+   INSERT INTO login_attempt VALUES (1,'203.0.113.99',now())"
 t "with an upload volume the backup succeeds" backup
-t "both uploads are counted" newest_is media_files=2
+t "the uploads are counted, without the unfinished one" newest_is media_files=3
+t "no login attempt is in the dump" bash -c '! pg_restore -f - /tmp/m/files/portfolio_db.dump | grep -q 203.0.113.99'
+t "its table still is" bash -c 'pg_restore -f - /tmp/m/files/portfolio_db.dump | grep -q "CREATE TABLE public.login_attempt"'
+no "and it is not compared" grep -q login_attempt /tmp/m/FINGERPRINT
+rm /tmp/mediavol/upload.tmp
 t "uploads are in the archive, byte for byte" bash -c 'mkdir /tmp/mm && tar -C /tmp/mm -xf /tmp/m/files/media.tar && diff -r /tmp/mm /tmp/mediavol'
 mv /tmp/mediavol /tmp/mediavol.away
 git -C $PDIR replace -d "$SHA" >/dev/null 2>&1
@@ -201,6 +213,12 @@ if [ -z "${TEST_PORTFOLIO_SHA:-}" ]; then
 fi
 mv /tmp/mediavol.away /tmp/mediavol; sleep 1
 t "and good again once the volume is back" backup
+sleep 1
+before="$(snapshot)"
+slot seo_image "/media/share-$(printf '0%.0s' {1..64}).jpg"
+broken "a named picture without its file" "picture the database names"
+slot seo_image /static/share.png
+t "good again once the name is right" backup
 sleep 1
 
 # ---------- real sshd: what backup-pull can and cannot do ----------
@@ -318,7 +336,10 @@ catches "a removed unit (still fails, not deferred)" "backup timer matches" rm /
 if [ -d /out ]; then
   # An admin account: once without its key in .env (must be caught), once with it.
   q "CREATE TABLE admin_user(id int primary key, email text); INSERT INTO admin_user VALUES (1,'a@example.test'); ALTER TABLE admin_user OWNER TO portfolio_app"
+  # Also a picture whose bytes do not match its name: the restore check must notice.
+  bad="share-$(printf '0%.0s' {1..64}).jpg"; echo other >"/tmp/mediavol/$bad"; slot seo_image "/media/$bad"
   sleep 1; rm -f $SPOOL/bc-backup-*; backup >/dev/null
+  rm "/tmp/mediavol/$bad"; slot seo_image /static/share.png
   mkdir /out/nokey; cp $SPOOL/bc-backup-*.tar.age $SPOOL/bc-backup-*.sha256 /out/nokey/; chmod 755 /out/nokey; chmod 644 /out/nokey/*
   printf 'ADMIN_SECRET_KEY=%s\n' "$(printf 'e%.0s' {1..64})" >>$PDIR/.env
   sleep 1; rm -f $SPOOL/bc-backup-*; backup >/dev/null

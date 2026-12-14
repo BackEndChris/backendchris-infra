@@ -117,7 +117,7 @@ pg_ask() { # <sql>: prints the result lines; fails if the session is gone
 }
 snapshot="$(pg_ask "$FP_SETTINGS BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT pg_export_snapshot();")" || die "cannot start the database snapshot"
 [[ "$snapshot" =~ ^[0-9A-F]+-[0-9A-F]+-[0-9]+$ ]] || die "unexpected snapshot id"
-docker exec "$DB" pg_dump -U postgres -Fc --snapshot="$snapshot" portfolio_db >"$A/files/portfolio_db.dump" || die "pg_dump failed"
+docker exec "$DB" pg_dump -U postgres -Fc --snapshot="$snapshot" --exclude-table-data="$NO_DATA_TABLE" portfolio_db >"$A/files/portfolio_db.dump" || die "pg_dump failed"
 tables="$(pg_ask "$FP_TABLES")" || die "cannot list the tables"
 [ -n "$tables" ] || die "the database has no tables"
 : >"$A/FINGERPRINT"
@@ -126,6 +126,9 @@ while IFS= read -r t; do
   [[ "$line" =~ \|[0-9]+\|[0-9a-f]{32}$ ]] || die "unexpected fingerprint line"
   echo "$line" >>"$A/FINGERPRINT"
 done <<<"$tables"
+refs=""
+slots="$(pg_ask "$HAS_SLOTS")" || die "cannot look for the content table"
+[ "$slots" != t ] || refs="$(pg_ask "$MEDIA_REFS")" || die "cannot list the pictures the site uses"
 pg_ask "COMMIT;" >/dev/null || die "cannot end the snapshot"
 docker exec -i "$DB" pg_restore --list <"$A/files/portfolio_db.dump" >"$WORK/dump.list" 2>&1 || die "the dump is not a readable archive"
 
@@ -149,13 +152,20 @@ current="$(tr -d '\r\n' <"$PDIR/state/current")"
 media=""
 if media="$(docker volume inspect -f '{{.Mountpoint}}' "$MEDIA_VOLUME" 2>/dev/null)" && [ -n "$media" ]; then
   [ -d "$media" ] || die "cannot read the $MEDIA_VOLUME volume"
-  (cd "$media" && find . -type f -print0 | sort -z | xargs -0r sha256sum) >"$A/files/media.sha256" || die "cannot hash the uploaded files"
-  tar -C "$media" -cf "$A/files/media.tar" . || die "cannot archive the uploaded files"
-  tar -tf "$A/files/media.tar" >/dev/null || die "the upload archive is not readable"
+  # Unfinished uploads (*.tmp) are left out. The hashes are taken from the archive itself, so they
+  # cannot disagree with it if a picture is replaced meanwhile.
+  tar -C "$media" --exclude='*.tmp' -cf "$A/files/media.tar" . || die "cannot archive the uploaded files"
+  mkdir "$WORK/media" && tar -C "$WORK/media" -xf "$A/files/media.tar" || die "the upload archive is not readable"
+  (cd "$WORK/media" && find . -type f -print0 | sort -z | xargs -0r sha256sum) >"$A/files/media.sha256" || die "cannot hash the uploaded files"
 else
   released="$(git -c safe.directory="$PDIR" -C "$PDIR" show "$current:compose.yml" 2>/dev/null)"
   ! grep -q "$MEDIA_VOLUME" <<<"$released" || die "the released app uses $MEDIA_VOLUME, but the volume is not there"
 fi
+
+# The dump and the files must belong together: replacing a picture deletes the old file.
+while IFS= read -r ref; do
+  [ -z "$ref" ] || [ -f "$WORK/media/${ref#/media/}" ] || die "a picture the database names is missing (replaced during the backup?)"
+done <<<"$refs"
 
 # ---------- manifest: exact identifiers for a rebuild ----------
 previous="$(cat "$PDIR/state/previous" 2>/dev/null | tr -d '\r\n')"

@@ -16,7 +16,8 @@ One live deployment and recovery qualification of the **final** Portfolio commit
 | Route through Caddy | headers once, `/admin` 404 before setup, visitor address in the log |
 | Admin login, with a throwaway account | works over HTTPS; session cookie `Secure`; a post from another origin is refused; the sixth attempt is refused |
 | Upload | a picture is stored and served; over 10 MB is refused; it survives a container recreate and a redeploy |
-| Backup, pull, `verify-restore.sh` with both keys | database, uploads and the admin key recovered |
+| Backup, pull, `verify-restore.sh` with both keys | database, uploads and the admin key recovered; no login attempts in the archive; every picture the database names is restored |
+| Replace both pictures, back up again, then restore the **earlier** database dump and media together | after each step, the pictures the database names are the files served; after the restore, the earlier pictures show again |
 | Resources and reboot | limits hold under light load; everything returns after a reboot |
 | Reset | throwaway account and fictional data removed, **before** any real content |
 
