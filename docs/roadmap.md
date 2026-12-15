@@ -72,3 +72,23 @@ Candidate `8936d894d520f9678d66d72d676b35e697920824`. `portfolio-qualify.sh` gai
 
 **Rehearsed locally** with the real images of both releases and real Caddy in an isolated Docker-in-Docker host: baseline, upgrade, rollback, redeploy, route, admin login and uploads over HTTPS, backup, PC export, server restore with the earlier pictures back, visitor check, reset. `verify.sh`, `ss`, `swapon` and the systemd unit were stand-ins there. **Not performed:** anything on the server, a phone authenticator, a reboot. The server baseline is owner-stated until `baseline` confirms it.
 
+
+### R3 live private qualification (2026-12-15, results)
+Run on the real server in private mode, no DNS change, no public access. Infra pinned at `d74f39082f571f7c9068360b34f8e462255aa277` (CI green); candidate `8936d894d520f9678d66d72d676b35e697920824`; baseline `78c0a8464b787ae0755a84ac05768f9427c80e89`. Executed by the owner stage by stage; outside checks repeated by Claude.
+
+**Passed (live):**
+- Baseline confirmed (release pointer and running image); upgrade with migrations, rollback, redeploy and private route; peak host memory 861 MB, swap unused, about 30 GB disk free.
+- Throwaway admin account, real phone authenticator login, one-time code refused when reused in a private window, logout, text and picture editing, profile photo and share image upload (share image served as 1200x630 JPEG, hash equals its name), 6th wrong login answered 429 (automated, 5 allowed per 15 minutes).
+- Encrypted backup; PC pull; verification with the operating key (12 tables, 58 rows, pictures, configuration) and with the recovery key; decrypted export protected and removed from both machines afterwards.
+- Restore on the server from the PC export: tables equal the backup, the earlier name, role, headline, text and both pictures returned (checked in the browser and by hash from outside).
+- Visitor address check (12 requests attributed to the owner, none to Caddy); measurements over 43 samples (peak memory 692 MB, load 0.57, swap 0 of 2047 MB, Caddy 18 MB, PostgreSQL 95 MB, app 85 MB); reboot; `check` after reboot; outside check after reboot (all pages 200 with the qualification root, pictures unchanged, refused without it).
+- Preserved backup `bc-backup-20261215T123047Z.tar.age`: PC copy equals the pulled copy (SHA-256 `22701650d03950b43205d33d391ad0dae80e8e543975d69a14a694d2b6765a0d`), two recipients, verified with both keys. It holds fictional data and must never be restored for real content.
+
+**Limitations:**
+- A managed local group, `CodexSandboxUsers`, was granted read access on the decrypted export folder on the PC (and can modify `%TEMP%`, where the verify script keeps its short-lived working copy). Fictional data only; the entry was removed and checked, but whether anything read the files in that time, and whether the grant recurs, was not investigated. Accepted by the owner for this qualification.
+- Not verified from outside: firewall rules, swap, database state after the reboot (relied on the on-server `check`, reported by the owner).
+- The `--export` folder must not pre-exist, so the PC export used a protected parent folder.
+- Night-3 backup (2026-12-16 03:00 UTC) is the first run of the `d74f390` backup script; the P1-C observation counted the `3022b23` script.
+- Telegram preview generation is deferred to public activation.
+
+**Not done:** `launch-reset` (needs separate approval), replacement-server recovery, public DNS, certificates, legal details.
