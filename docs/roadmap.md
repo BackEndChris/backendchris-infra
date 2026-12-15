@@ -11,8 +11,8 @@ The owner needs an earlier release (job search). Portfolio development runs in p
 | R0 now | Finish P1-C (two more nights) | reload key for the reboot check | nothing else waits for it |
 | R1 prepare, in parallel with Portfolio | public-activation and rollback script with tests; privacy notice matching the real logging (ADR 0008); Caddy setting "public placeholder, owner's address sees the Portfolio"; public checks in `verify.sh` | legal details and decision | review |
 | R2 public placeholder | firewall 80/443 opened to all, DNS A records (DNS only), real legal pages, Let's Encrypt, outside checks, uptime monitor | console, DNS, monitor sign-up, sudo | approval to go public |
-| R3 qualify the release | one consolidated run on the launch candidate (`runbooks/LAUNCH_QUALIFICATION.md`): deploy, rollback, database and media restore, admin login, short load check | sudo, restore check | Portfolio release |
-| R4 content | owner-only access to the live app over public HTTPS | enter content through the admin panel | R3 |
+| R3 qualify the release | **Closed 2026-12-15** (private mode, see results below): one consolidated run on the launch candidate (`runbooks/LAUNCH_QUALIFICATION.md`): deploy, rollback, database and media restore, admin login, short load check | sudo, restore check | Portfolio release |
+| R4 content | private mode, owner's address only (changed 2026-12-15: needs no DNS, public certificate or legal details); public HTTPS owner-only access stays an option after R2 | enter content through the admin panel | R3 |
 | R5 release | `app.release` exits 0, route opened to everyone, outside checks | approve | R4 |
 
 R2 before the app is ready finds DNS, certificate and legal problems early. It does publish the legal pages, so it waits for the legal decision.
@@ -91,4 +91,8 @@ Run on the real server in private mode, no DNS change, no public access. Infra p
 - Night-3 backup (2026-12-16 03:00 UTC) is the first run of the `d74f390` backup script; the P1-C observation counted the `3022b23` script.
 - Telegram preview generation is deferred to public activation.
 
-**Not done:** `launch-reset` (needs separate approval), replacement-server recovery, public DNS, certificates, legal details.
+**Launch reset (approved by the owner, run 2026-12-15 12:36 UTC):** `launch-reset` completed in about one minute (`LAUNCH RESET COMPLETE`, log `launch-reset-20261215T123632Z.log`): a local copy of the fictional data was kept first in `/var/backups/portfolio-qualification/` (not read by Claude, root-only), the old containers, the database volume and the picture volume were removed, the candidate was started empty with `--init` (13 seed rows), and all 22 post-reset checks passed (no admin account, no picture named, empty media volume, private Caddy, only 22/80/443 listening, `verify.sh --private`, `/admin` 404). The release content check reports 20 placeholder problems, as intended until real content exists. The owner's terminal stopped updating during the run (the SSH session ended at 12:53 UTC); the log shows the stage had finished at 12:37 UTC, no process was left running, and the outside check agreed (seed headline, `/admin/login` 404, `/health` and `/ready` 200). The marker file is root-only and was not read; its removal is the last step of the stage, which runs only after every check passes.
+
+**R3 closed 2026-12-15 by the owner.** Backups made before the reset hold fictional data and must never be restored for real content (the last is `bc-backup-20261215T123047Z`; they age out). The local pre-reset copy in `/var/backups/portfolio-qualification/` also holds only fictional data; deleting it needs the owner's yes.
+
+**Not done:** replacement-server recovery, public DNS, certificates, legal details, public activation (separate approval).
