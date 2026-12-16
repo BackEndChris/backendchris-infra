@@ -8,7 +8,7 @@ The owner needs an earlier release (job search). Portfolio development runs in p
 ### Stages
 | Stage | Infra work | Owner | Needs |
 | --- | --- | --- | --- |
-| R0 now | Finish P1-C (two more nights) | reload key for the reboot check | nothing else waits for it |
+| R0 | **Closed 2026-12-16**: P1-C three nights observed (`docs/phase-1.md`) | | |
 | R1 prepare, in parallel with Portfolio | public-activation and rollback script with tests; privacy notice matching the real logging (ADR 0008); Caddy setting "public placeholder, owner's address sees the Portfolio"; public checks in `verify.sh` | legal details and decision | review |
 | R2 public placeholder | firewall 80/443 opened to all, DNS A records (DNS only), real legal pages, Let's Encrypt, outside checks, uptime monitor | console, DNS, monitor sign-up, sudo | approval to go public |
 | R3 qualify the release | **Closed 2026-12-15** (private mode, see results below): one consolidated run on the launch candidate (`runbooks/LAUNCH_QUALIFICATION.md`): deploy, rollback, database and media restore, admin login, short load check | sudo, restore check | Portfolio release |
@@ -96,3 +96,8 @@ Run on the real server in private mode, no DNS change, no public access. Infra p
 **R3 closed 2026-12-15 by the owner.** Backups made before the reset hold fictional data and must never be restored for real content (the last is `bc-backup-20261215T123047Z`; they age out). The local pre-reset copy in `/var/backups/portfolio-qualification/` also holds only fictional data; deleting it needs the owner's yes.
 
 **Not done:** replacement-server recovery, public DNS, certificates, legal details, public activation (separate approval).
+
+### L5 (bilingual Portfolio) deployed privately (2026-12-16)
+Release `3ebe64ec192e7e12ab2701135a9eb4f10e4d8d5a` (migration `0005_german_content`, CI green on the merge commit) replaced `8936d894…` in private mode, with no change to Infra, Caddy, the firewall, DNS or the Infra pin (`d74f390`). Sequence: night-3 backup verified, state read-only, verified pre-deployment backup (`bc-backup-20261216T113501Z`, SHA-256 `28775f38…`, two recipients, copied to `bc-backups\keep` with the night-3 archive), `build_image.sh` and `deploy.sh` on the pinned commit, `verify.sh --private` (owner-reported pass of the private infrastructure checks). Outside checks by Claude afterwards: `l5-route-check.sh` 39 checks passed, `owner-route-check.sh` with `OWNER_CHECK_ADMIN=on` 0 failures. The owner's browser checks (switcher, login, English content preserved) passed (owner-reported). German content, the German interface wording and the legal details are the owner's; the Portfolio's release check stays red until the German texts exist, which gates public launch only.
+
+**Still open:** the first archive of the new release (schema `0005`, recorded commit `3ebe64e`) and its restore check; R2 inputs (legal decision, contact email, data protection authority, Hetzner DPA, uptime monitor); log retention check on or after 2026-12-26; replacement-server recovery; deleting the pre-reset copy in `/var/backups/portfolio-qualification/` (needs the owner's yes). Public activation needs separate approval.

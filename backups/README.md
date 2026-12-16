@@ -17,6 +17,13 @@ Nightly encrypted backup of the portfolio, pulled to the owner's PC (milestone 1
 
 **Images.** Database and Caddy images are pinned by digest and can be fetched again exactly. The app image is built on the server and has no registry digest: it is rebuilt from the recorded commit and base digests, and the rebuilt image ID will differ.
 
-**Uploads** do not exist yet; add the media volume when they do. Phase 4 adds the Pokemon database.
+**Manual backups.** `sudo systemctl start backchris-backup.service` makes another archive; retention keeps only the newest archive per day, on the server and on the PC, so a manual backup replaces that day's automatic one. If the earlier one still matters (a verified pre-deployment archive, for example), verify it, then copy it from `%USERPROFILE%\bc-backups\archives` to `%USERPROFILE%\bc-backups\keep` before the next pull. Pull by starting the scheduled task, not by running `run-pull.ps1` yourself:
+```powershell
+Start-ScheduledTask -TaskName 'backendchris backup pull'
+Get-Content "$env:USERPROFILE\bc-backups\pull.log" -Tail 5
+```
+The log's last `stored` line names the new archive.
+
+**Uploads** (pictures) are in the archive as `media.tar` since the portfolio release with the admin panel. Phase 4 adds the Pokemon database.
 
 Recovery: `runbooks/RESTORE_TEST.md` and `runbooks/DISASTER_RECOVERY.md`. Tests: `tests/test_backups.sh`, `tests/test_run_pull.ps1`.
